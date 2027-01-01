@@ -9,7 +9,7 @@ const PARAM_LABELS = {
   class_weight_support: "支援兵权重", class_weight_scout: "侦察兵权重",
   prefer_antitank_gadgets: "突击兵优先反坦克装备", prefer_smoke_grenade: "优先烟雾手雷（%）",
   player_damage_dealt_percent: "玩家造成伤害（%）", player_damage_taken_percent: "玩家承受伤害（%）",
-  ai_damage_percent: "人机互伤（%）", HostAmmo: "房主无限弹药", high_precision_timer: "1 毫秒计时精度",
+  ai_damage_percent: "人机互伤（%）", HostAmmo: "房主无限弹药", UnitOutline: "轮廓透视", MortarMinimap: "迫击炮小地图显示敌人", high_precision_timer: "1 毫秒计时精度",
   shotgun_reaction_ms: "霰弹枪首枪反应窗（毫秒）",
   smoke_sight: "烟雾遮挡人机视线",
   random_bot_names: "随机人机名",
@@ -131,6 +131,7 @@ const choiceText = {
   ...MODE_LABELS, true: "开启", false: "关闭", auto: "自动", soft: "软优选", force: "强制优选",
   all: "全部核心", off: "关闭", loose: "宽松", strict: "严格", entente: "协约国", central: "同盟国",
   fast: "快速", stock: "原版", reserve: "无限备弹", magazine: "无限弹匣",
+  enemies: "仅敌人", both: "敌我双方",
 };
 Object.assign(PARAM_LABELS, MOD_SWITCH_LABELS, TICKETS, {
   match_mode: "游戏模式", mode: "地图轮换模式", bots: "人机数量", target_score: "征服目标分数",
@@ -961,7 +962,7 @@ function applyTime() {
     const combat = ["AimErrorPercent","AimErrorBoost",...cavalryKeys,...damageKeys];
     if (alpha5Host()) combat.push("TeamPriority","SeatPriority","DriverDelay","GlobalDriver","FixedYield",
       "vehicle_spawn_grace_ms","bot_extra_seconds","smoke_sight","shotgun_reaction_ms",
-      "SampleMovement","observe_combat","HostAmmo",...Object.keys(app.schema.vehicle_claims));
+      "SampleMovement","observe_combat","HostAmmo","UnitOutline","MortarMinimap",...Object.keys(app.schema.vehicle_claims));
     const live = items.filter(item => item.path.startsWith("mod_config.") && combat.includes(item.path.slice(11))).length;
     if (live) return live === items.length ? "部署后当前对局自动更新，重新扫描可看记录" :
       "部署后战斗规则自动更新，配装随重生更新，启动参数下次开局生效";
@@ -1382,6 +1383,15 @@ function buildRules() {
       battleReading("ammo_log","开局后刷新，查看是否生效。"),button("刷新弹药状态",refreshBattleReport,"link"));
     if (alphaServer()) ammo.append(make("p","","请用「加入本机独立服」进场。多人时先在「快速开局」刷新真人名单，选中自己的槽位并绑定。"));
     root.append(ammo);
+  }
+  if (supported("mod_config.UnitOutline")) {
+    const view = card("轮廓透视与迫击炮小地图");
+    view.append(groupFields("mod_config",["UnitOutline","MortarMinimap"]),
+      make("p","","轮廓透视包括士兵和有阵营的载具，敌人为红色，队友为绿色，无人占用的中立载具不描边。迫击炮小地图只在操作迫击炮时生效。只改变" +
+        (alphaServer() ? "房主本机" : "你自己") + "的画面，不影响人机" + (alphaServer() ? "和好友" : "") + "。部署后当前对局自动更新。"),
+      battleReading("view_log","开局后刷新，查看是否启用。"),button("刷新画面状态",refreshBattleReport,"link"));
+    if (alphaServer()) view.append(make("p","","请用「加入本机独立服」进场，无需绑定槽位。"));
+    root.append(view);
   }
   if (nativeMode() && available("bot_switches")) {
     const panel = card("人机载具与乘员");

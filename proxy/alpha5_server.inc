@@ -10,6 +10,8 @@ typedef struct {
   DWORD player_elites;
   DWORD host_ammo;            /* active bits for the host's player */
   volatile LONG host_client;  /* last tick of the running client joined from this PC */
+  DWORD host_view;            /* outline and mortar minimap mode for that client */
+  volatile LONG view_ready;   /* that client installed the matching hooks */
 } T5Panel;
 _Static_assert(offsetof(T5Panel,slots)==24 && sizeof(T5Panel)<=4096,"server panel layout");
 /* Keep a handle for the lifetime of the host. A view alone does not
@@ -191,8 +193,9 @@ static DWORD WINAPI a5_local_keys(void *arg) {
   while (panel->signature==0x354b534d) {
     DWORD now=GetTickCount();
     InterlockedExchange(&panel->host_client,(LONG)now);
-    __atomic_store_n(&a5_ammo_client,
-      a5_recent(now,panel->tick) ? (BYTE)(panel->host_ammo&A5_AMMO_FULL) : 0,__ATOMIC_RELEASE);
+    bool live=a5_recent(now,panel->tick);
+    __atomic_store_n(&a5_ammo_client,live ? (BYTE)(panel->host_ammo&A5_AMMO_FULL) : 0,__ATOMIC_RELEASE);
+    __atomic_store_n(&a5_view_local,live ? (BYTE)(panel->host_view&A5_VIEW_MASK) : 0,__ATOMIC_RELEASE);
     bool focused=seat_input_focused() && !(key_state(VK_MENU)&0x8000) &&
       !(key_state(VK_CONTROL)&0x8000) && !(key_state(VK_SHIFT)&0x8000);
     unsigned down=0;
@@ -216,6 +219,7 @@ static DWORD WINAPI a5_local_keys(void *arg) {
     Sleep(focused ? 20 : 100);
   }
   __atomic_store_n(&a5_ammo_client,0,__ATOMIC_RELEASE);
+  __atomic_store_n(&a5_view_local,0,__ATOMIC_RELEASE);
   UnmapViewOfFile(panel);
   return 0;
 }
@@ -242,6 +246,9 @@ static bool a5_local_controls(void) {
   }
   if (!a5_ammo_start((Addr)GetModuleHandleW(NULL),false,true))
     plog("alpha5 host_ammo stage=unavailable client layout or installation failed");
+  bool view=a5_view_start((Addr)GetModuleHandleW(NULL),true);
+  if (!view) plog("alpha5 view stage=unavailable client layout or installation failed");
+  InterlockedExchange(&panel->view_ready,view);
   HANDLE thread=CreateThread(NULL,0,a5_local_keys,panel,0,NULL);
   if (thread) CloseHandle(thread);
   else {

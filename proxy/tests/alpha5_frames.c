@@ -840,6 +840,7 @@ static void battle(void) {
 }
 
 #include "alpha5_ammo_frames.inc"
+#include "alpha5_view_frames.inc"
 
 /* v0.5 constructs 186 host signatures, then checks the first 12 bytes
    of each function before creating the world. Read the initializer's
@@ -938,6 +939,7 @@ static void mapped_host(const char *sample,const char *exe,const char *mode) {
   assert(!claim_active && !t5_global_driver && !t5_fixed_yield && !t5_events && !t5_reporting && !t5_extra_ms && !t5_grace);
   assert(DeleteFileW(config));
   assert(a5_ammo_ready && host[0x13f1889]==(dedicated ? 0x49 : 0xe9));
+  assert(a5_view_ready && host[0x1528fc8]==(dedicated ? 0xe8 : 0xe9) && host[0x15eb2e0]==(dedicated ? 0x48 : 0xe9));
   DWORD sites[]={0x1397206,0x1397485,0x1ae5141,0xd566d9,0x1585694,0x15859f1,0xd56991,0xd561dd,0xd916e1,0x1590dbc,0xd46253,0xd48d81,
                  0x14f99ea,0x14f9bb9,0x14f9f11,0x158073f,0xd2e4d9};
   for (unsigned i=0;i<ARRAYSIZE(sites);i++) assert(host[sites[i]]==0xe9);
@@ -950,6 +952,7 @@ static void mapped_host(const char *sample,const char *exe,const char *mode) {
 int main(int argc,char **argv) {
   if (argc==2) {
     ammo_engine(argv[1]);
+    view_engine(argv[1]);
     return 0;
   }
   if (argc==4) {
@@ -1010,5 +1013,8 @@ int main(int argc,char **argv) {
   host_frames();
   ammo_frames();
   ammo_host();
+  view_outlines();
+  view_frames();
+  view_settings();
   return 0;
 }

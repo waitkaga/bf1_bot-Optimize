@@ -877,6 +877,46 @@ ammo_site a5_ammo_client_seat,rsi,rbp-0x5e
     lea rcx,[rdi+0x1b8]
 ammo_resume a5_ammo_client_seat
 
+/* Function entry, so RSP is eight bytes off. Return to the caller without
+   running the stock update when the unit carries our outline. */
+begin a5_outline_native
+    sub rsp,8
+    save
+    call [rip+r2_a5_outline_native_slots]
+    test al,al
+    restore 1
+    lea rsp,[rsp+8]
+    jnz 1f
+    mov rax,rsp
+    mov [rax+8],rcx
+    jmp [rip+r2_a5_outline_native_slots+8]
+1:  ret
+slots a5_outline_native,2
+
+/* An enemy soldier without an active, squad or radar mark stops here. Slot 0
+   is the address of the mortar state. RCX is dead on both continuations. */
+begin a5_view_unspotted
+    cmp dword ptr [rax],4
+    je 1f
+    mov rcx,[rip+r2_a5_view_unspotted_slots]
+    cmp byte ptr [rcx],0
+    jne 1f
+    jmp [rip+r2_a5_view_unspotted_slots+16]
+1:  jmp [rip+r2_a5_view_unspotted_slots+8]
+slots a5_view_unspotted,3
+
+/* R12 is the minimap flag of an enemy soldier's icon. Passive and radar marks
+   set only this flag. The stock EnableMinimapSpotting check still follows. */
+begin a5_view_soldier
+    mov rcx,[rip+r2_a5_view_soldier_slots]
+    cmp byte ptr [rcx],0
+    je 1f
+    mov byte ptr [r12],1
+1:  mov rdx,[rbp+0x47]
+    mov rcx,rsi
+    jmp [rip+r2_a5_view_soldier_slots+8]
+slots a5_view_soldier,2
+
 /* Only the verified MSK caller has this loadout frame. Its stack starts
    eight bytes above the return address. RDI, RBX and R12B are the kit,
    appearance and special-class flag consumed by the next host event. */

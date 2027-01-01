@@ -367,6 +367,9 @@ TEST5_RULES = TEST5_INFANTRY | {
 } | {
     "HostAmmo": field("enum", None, "只对房主本人生效，含手雷、道具、迫击炮和亲自操作的固定及载具武器。无限备弹仍需换弹，无限弹匣不用换弹。",
         choices=("off", "reserve", "magazine")) | dict(initial="off"),
+    "UnitOutline": field("enum", None, "隔着墙也能看到士兵和有阵营的载具轮廓，敌人为红色，队友为绿色。只改变本机画面。",
+        choices=("off", "enemies", "both")) | dict(initial="off"),
+    "MortarMinimap": boolean(None, "使用迫击炮时，小地图范围内未被标记的敌方士兵和载具也会显示。只改变本机画面。") | dict(initial=False),
 } | {
     key: spec | dict(default=None, initial=100) for key, spec in VEHICLE_CLAIM_PARAMETERS.items()
 } | {
@@ -450,7 +453,7 @@ def _alpha_source(upstream):
     markers = (b"Alpha v0.5 solo verified", b"Alpha v0.5 server verified", b"Alpha v0.5 client verified",
                b"giant=%u loadout=%u cavalry=%u", b"alpha5 sight trigger=%ld",
                b"team_hook=%u smoke_hook=%u", b"alpha5 player_elite stage=ready",
-               b"alpha5 host_ammo stage=ready") if upstream == ALPHA5 else (b"Alpha solo v2",)
+               b"alpha5 host_ammo stage=ready", b"alpha5 view stage=ready") if upstream == ALPHA5 else (b"Alpha solo v2",)
     if any(marker not in image for marker in markers):
         return None
     return source["identity"]["sha256"]
@@ -732,6 +735,8 @@ def resolve_compatibility(game_dir):
     if result["upstream"] != ALPHA5:
         features["ElitePlayers"] = dict(available=False, reason="部署界面直接选精英兵需要 MSK v0.5 和配套优化。")
         features["HostAmmo"] = dict(available=False, reason="房主无限弹药需要 MSK v0.5 和配套优化。")
+        for name in ("UnitOutline", "MortarMinimap"):
+            features[name] = dict(available=False, reason="轮廓透视和迫击炮小地图需要 MSK v0.5 和配套优化。")
     for name in TEST5_TUNING:
         features[name] = features["test5_diy"]
     if result["upstream"] == ALPHA5:
@@ -3814,6 +3819,16 @@ def test5_last_run(game, *, diy=False, loadout=False, rules=False, report=None):
                                 if game.name == ALPHA_SERVER else "进图部署后刷新。"),
                     b"unavailable": "上次弹药接口校验未通过，无限弹药没有生效。",
                 }.get(stage, "弹药接口已加载，当前未开启。")
+            view = re.findall(rb"alpha5 view stage=(ready|active|waiting|off|unavailable)(?: outline=(off|enemies|both) mortar=([01]))?", last)
+            if view:
+                stage, outline, mortar = view[-1]
+                name = " · ".join(text for text in (
+                    {b"enemies": "敌人轮廓", b"both": "敌我轮廓"}.get(outline), "迫击炮小地图" if mortar == b"1" else None) if text)
+                report["view_log"] = {
+                    b"active": f"上次对局 · {name}已启用。",
+                    b"waiting": f"{name}已开启，尚未连接本机客户端。请用「加入本机独立服」进场。",
+                    b"unavailable": "上次画面接口校验未通过，轮廓和迫击炮小地图没有生效。",
+                }.get(stage, "画面接口已加载，当前未开启。")
             report["rules_log"] = host_status
             actions = re.findall(rb"alpha5 behemoth action=(11|12) confirmed=([01])", last)
             if actions:

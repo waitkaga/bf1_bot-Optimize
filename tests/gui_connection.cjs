@@ -466,6 +466,30 @@ test("Alpha v0.5 host ammunition is saved per mode and updates the running match
   ui.close();
 });
 
+test("Alpha v0.5 outlines and mortar minimap are saved per mode and update the running match", async () => {
+  const ui = page("alpha5");
+  ui.state.solo_config = structuredClone(ui.state.config);
+  ui.state.server_config = structuredClone(ui.state.config);
+  ui.state.solo_config.mod_config.UnitOutline = "both";
+  await ui.start();
+  for (const server of [false,true]) {
+    if (server) await ui.click("playServer");
+    assert.equal(ui.run("settingValue('mod_config.UnitOutline')"),server ? "off" : "both");
+    assert.equal(ui.run("settingValue('mod_config.MortarMinimap')"),false);
+    await ui.set("mod_config.UnitOutline","enemies");
+    await ui.all("button").find(b => b.getAttribute("aria-label") === "迫击炮小地图显示敌人 · 开启").click();
+    assert.equal(ui.run("applyTime()"),"部署后当前对局自动更新，重新扫描可看记录");
+    assert.equal(ui.run("displayValue('mod_config.UnitOutline','enemies')"),"仅敌人");
+    assert.equal(ui.run("displayValue('mod_config.UnitOutline','both')"),"敌我双方");
+    assert.equal(ui.el("ruleSettings").textContent.includes("无需绑定槽位"),server);
+    await ui.preview();
+    const sent = ui.body("/api/preview").config.mod_config;
+    assert.equal(sent.UnitOutline,"enemies");
+    assert.equal(sent.MortarMinimap,true);
+  }
+  ui.close();
+});
+
 test("Alpha v0.5 separates solo, native hosting and headless startup", async () => {
   const ui = page("alpha5", (url, body) => {
     if (url === "/api/game/server-controls") return response({pid:42, players:[{slot:9,team:1,ticket:16,actions:[1]}]});

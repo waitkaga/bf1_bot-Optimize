@@ -32,6 +32,11 @@ static void a5_read_rules(const WCHAR *file) {
   GetPrivateProfileStringW(s,L"HostAmmo",L"off",ammo,ARRAYSIZE(ammo),file);
   a5_ammo_mode=!a5_ammo_ready ? 0 : !_wcsicmp(ammo,L"reserve") ? A5_AMMO_MAGS :
     !_wcsicmp(ammo,L"magazine") ? A5_AMMO_FULL : 0;
+  WCHAR outline[16];
+  GetPrivateProfileStringW(s,L"UnitOutline",L"off",outline,ARRAYSIZE(outline),file);
+  a5_view_mode=!a5_view_ready ? 0 :
+    (BYTE)((!_wcsicmp(outline,L"enemies") ? A5_VIEW_ENEMIES : !_wcsicmp(outline,L"both") ? A5_VIEW_BOTH : 0)|
+           (GetPrivateProfileIntW(s,L"MortarMinimap",0,file)==1 ? A5_VIEW_MORTAR : 0));
   t5_events=GetPrivateProfileIntW(s,L"observe_combat",0,file)==1;
   t5_reporting=GetPrivateProfileIntW(s,L"SampleMovement",0,file)==1;
   t5_extra_ms=profile_uint_setting(file,s,L"bot_extra_seconds",0,86400)*1000;
@@ -144,6 +149,24 @@ static void a5_ammo_refresh(ULONGLONG now) {
   else if (t5_panel) __atomic_store_n(&t5_panel->host_ammo,bits,__ATOMIC_RELEASE);
 }
 
+/* Outlines and the mortar minimap only change what one computer displays. Solo
+   draws them itself. A dedicated server passes the setting to the client
+   joined from the same PC, so no player has to be identified. */
+static void a5_view_refresh(ULONGLONG now) {
+  BYTE mode=a5_view_mode;
+  bool shown=mode && (!alpha_server || (t5_panel && t5_panel->view_ready &&
+    a5_recent((DWORD)now,(DWORD)t5_panel->host_client)));
+  static unsigned logged;
+  unsigned state=mode|(shown ? 8u : 0u);
+  if (state!=logged) {
+    logged=state;
+    plog("alpha5 view stage=%s outline=%s mortar=%u",shown ? "active" : mode ? "waiting" : "off",
+         mode&A5_VIEW_BOTH ? "both" : mode&A5_VIEW_ENEMIES ? "enemies" : "off",(mode&A5_VIEW_MORTAR)!=0);
+  }
+  if (!alpha_server) __atomic_store_n(&a5_view_local,mode,__ATOMIC_RELEASE);
+  else if (t5_panel) __atomic_store_n(&t5_panel->host_view,mode,__ATOMIC_RELEASE);
+}
+
 static void a5_tick(Addr manager) {
   Addr context=spot_ptr(t5_host+0x39c62e0);
   if (!context || manager!=spot_ptr(context+0x68) || spot_ptr(repair_mod+0x4efab8)!=t5_host) return;
@@ -157,11 +180,13 @@ static void a5_tick(Addr manager) {
     if (alpha_server && t5_active()) t5_server_reset();
     t5_human=0;
     a5_ammo_refresh(now);
+    a5_view_refresh(now);
     return;
   }
   t5_measure_gap(spot_enter(),GetCurrentThreadId());
   t5_handle_roster(manager,slots,count);
   a5_ammo_refresh(now);
+  a5_view_refresh(now);
 }
 
 /* Called only at the soldier-specific game copy, after the game has
@@ -229,6 +254,8 @@ static bool a5_host_start(Addr mod,Addr host,const WCHAR *file) {
     plog("alpha5 player_elite stage=unavailable host layout or installation failed");
   if (!a5_ammo_start(host,true,!alpha_server))
     plog("alpha5 host_ammo stage=unavailable host layout or installation failed");
+  if (!a5_view_start(host,!alpha_server))
+    plog("alpha5 view stage=unavailable host layout or installation failed");
   a5_team_ready=a5_team_start(mod,host);
   if (!a5_team_ready) {
     plog("alpha5 team layout mismatch");

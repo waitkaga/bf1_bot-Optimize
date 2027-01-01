@@ -4489,6 +4489,7 @@ static bool apply_test5(HMODULE mod, DWORD size, const WCHAR *config) {
 
 #include "alpha5_player.inc"
 #include "alpha5_ammo.inc"
+#include "alpha5_view.inc"
 #include "test5_loadout.inc"
 #include "solo_performance.inc"
 #include "test5_priority.inc"

@@ -766,7 +766,7 @@ static void t5_update_world(Addr manager,Addr slots,unsigned count,ULONGLONG now
   }
   if (claim_active) observe_claim_world(now,world,t5_epoch);
   if (now<next || (!sim.count && !t5_global_driver && !t5_reporting && !t5_grace && !t5_fixed_yield &&
-      !(t5_priority&(T5_SEATS|T5_TEAMS)) && !a5_ammo_mode &&
+      !(t5_priority&(T5_SEATS|T5_TEAMS)) && !a5_ammo_mode && !(alpha_server && a5_view_mode) &&
       !(t5_features&(T5_WAIT|T5_HIT|T5_AIR|T5_OPS|T5_SIGHT)))) return;
   next=now+400;
   t5_poll_roster(manager,slots,count,now);

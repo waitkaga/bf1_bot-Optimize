@@ -190,7 +190,7 @@ class ConfigSourceTests(unittest.TestCase):
         proxy.write_bytes(b"MZ dinput8 proxy attach patch summary: Alpha v0.5 solo verified "
                           b"Alpha v0.5 server verified Alpha v0.5 client verified giant=%u loadout=%u cavalry=%u "
                           b"alpha5 sight trigger=%ld team_hook=%u smoke_hook=%u alpha5 player_elite stage=ready "
-                          b"alpha5 host_ammo stage=ready")
+                          b"alpha5 host_ammo stage=ready alpha5 view stage=ready")
         sha = lambda data: hashlib.sha256(data).hexdigest()
         with (patch.dict(compatibility.DLL_HASH, {engine.ALPHA5:sha(b"v5")}),
               patch.dict(compatibility.HOST_HASH, {engine.ALPHA:sha(b"host")}),
@@ -216,7 +216,8 @@ class ConfigSourceTests(unittest.TestCase):
                           soldier_damage_percent=125, player_damage_dealt_percent=150, player_damage_taken_percent=50,
                           ai_damage_percent=80, GlobalDriver=True, FixedYield=True, SampleMovement=True,
                           bot_extra_seconds=3, vehicle_spawn_grace_ms=1800, observe_combat=True,
-                          RespawnEnabled=True, RespawnSeconds=7.5, HostAmmo="magazine")
+                          RespawnEnabled=True, RespawnSeconds=7.5, HostAmmo="magazine",
+                          UnitOutline="both", MortarMinimap=True)
             fields.update({k: i for i, k in enumerate(engine.VEHICLE_CLAIM_PARAMETERS, 1)})
             self.assertEqual(fields.keys(), engine.OFFLINE_FIELDS.keys() - engine.ALPHA5_CONFLICTS)
             fields.update(Squad=2, AimErrorPercent=185, MaxVehicleCrewPerTeam=23, UnlockAll=False, Enable60Hz=True,
@@ -237,6 +238,8 @@ class ConfigSourceTests(unittest.TestCase):
                     preview = self.request(httpd, "/api/preview", payload)
                     self.assertIn("ElitePlayers=0", preview["files"]["config.txt"])
                     self.assertIn("HostAmmo=magazine", preview["files"]["config.txt"])
+                    self.assertIn("UnitOutline=both", preview["files"]["config.txt"])
+                    self.assertIn("MortarMinimap=1", preview["files"]["config.txt"])
                     self.assertNotIn("VaultTiming", preview["files"]["config.txt"])
                     self.assertIn("UseDedicatedServer="+str(int(server_mode)), preview["files"]["config.txt"])
                     receipt = self.request(httpd, "/api/game-dir/deploy", payload)
@@ -256,6 +259,8 @@ class ConfigSourceTests(unittest.TestCase):
                         self.assertIn(b"Enable60Hz=1", client)
                         self.assertNotIn(b"ElitePlayers=", client)
                         self.assertNotIn(b"HostAmmo=", client)
+                        self.assertNotIn(b"UnitOutline=", client)
+                        self.assertNotIn(b"MortarMinimap=", client)
                         self.assertNotIn(b"VaultTiming=", client)
                         self.assertNotIn(b"SupportRadius=", client)
                         self.assertIn(b"; retain", client)
@@ -352,9 +357,9 @@ class ConfigSourceTests(unittest.TestCase):
             state = self.request(httpd, "/api/state")
             self.assertEqual(state["compatibility"]["game_build"], "5142699")
             self.assertFalse(state["capabilities"]["ElitePlayers"]["available"])
-            self.assertFalse(state["capabilities"]["HostAmmo"]["available"])
-            self.assertTrue(all(state["capabilities"][k]["solo_only"]
-                                for k in engine.OFFLINE_FIELDS.keys() - {"ElitePlayers", "HostAmmo"}))
+            v05_only = {"ElitePlayers", "HostAmmo", "UnitOutline", "MortarMinimap"}
+            self.assertFalse(any(state["capabilities"][k]["available"] for k in v05_only))
+            self.assertTrue(all(state["capabilities"][k]["solo_only"] for k in engine.OFFLINE_FIELDS.keys() - v05_only))
             cfg = {"mod_config":dict(bots=128, SimulationCores=True, VaultFail=24, VaultProbe=12,
                                      AimErrorPercent=180, AimErrorBoost=True, player_damage_dealt_percent=200,
                                      CavalryFocusLimit=2, HorseAimPercent=70, CavalryLagMs=185,
@@ -699,6 +704,15 @@ class ConfigSourceTests(unittest.TestCase):
                 f.write(f"[pid=15] alpha5 host_ammo stage={line}\n")
             engine.test5_last_run(folder, loadout=True, rules=True, report=report)
             self.assertIn(text, report["ammo_log"])
+        self.assertNotIn("view_log", report)
+        for line, text in (("ready client=1", "当前未开启"), ("active outline=enemies mortar=1", "敌人轮廓 · 迫击炮小地图已启用"),
+                           ("waiting outline=off mortar=1", "迫击炮小地图已开启，尚未连接本机客户端"),
+                           ("active outline=both mortar=0", "敌我轮廓已启用"), ("off outline=off mortar=0", "当前未开启"),
+                           ("unavailable host layout or installation failed", "没有生效")):
+            with path.open("a", encoding="ascii") as f:
+                f.write(f"[pid=15] alpha5 view stage={line}\n")
+            engine.test5_last_run(folder, loadout=True, rules=True, report=report)
+            self.assertIn(text, report["view_log"])
 
     def test_loadout_report_uses_latest_settings_only(self):
         path = self.game / "bf1bot_test5.log"
