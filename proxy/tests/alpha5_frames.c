@@ -839,6 +839,8 @@ static void battle(void) {
   puts("Alpha 5 offline host: damage 40->80 / 40->24, PvP=40, aim, reload, giant board/swap/exit and stale keys passed");
 }
 
+#include "alpha5_ammo_frames.inc"
+
 /* v0.5 constructs 186 host signatures, then checks the first 12 bytes
    of each function before creating the world. Read the initializer's
    immediate values from the sample without running upstream code. */
@@ -935,7 +937,8 @@ static void mapped_host(const char *sample,const char *exe,const char *mode) {
   assert((t5_priority&(T5_SEATS|T5_TEAMS))==(T5_SEATS|T5_TEAMS) && sight_smoke && sight_reaction_ms==640);
   assert(!claim_active && !t5_global_driver && !t5_fixed_yield && !t5_events && !t5_reporting && !t5_extra_ms && !t5_grace);
   assert(DeleteFileW(config));
-  DWORD sites[]={0xd566d9,0x1585694,0x15859f1,0xd56991,0xd561dd,0xd916e1,0x1590dbc,0xd46253,0xd48d81,
+  assert(a5_ammo_ready && host[0x13f1889]==(dedicated ? 0x49 : 0xe9));
+  DWORD sites[]={0x1397206,0x1397485,0x1ae5141,0xd566d9,0x1585694,0x15859f1,0xd56991,0xd561dd,0xd916e1,0x1590dbc,0xd46253,0xd48d81,
                  0x14f99ea,0x14f9bb9,0x14f9f11,0x158073f,0xd2e4d9};
   for (unsigned i=0;i<ARRAYSIZE(sites);i++) assert(host[sites[i]]==0xe9);
   MEMORY_BASIC_INFORMATION page;
@@ -945,6 +948,10 @@ static void mapped_host(const char *sample,const char *exe,const char *mode) {
 }
 
 int main(int argc,char **argv) {
+  if (argc==2) {
+    ammo_engine(argv[1]);
+    return 0;
+  }
   if (argc==4) {
     mapped_host(argv[1],argv[2],argv[3]);
     return 0;
@@ -1001,5 +1008,7 @@ int main(int argc,char **argv) {
   assert(frame_gpr[BX]==0 && frame_gpr[AX]==host && calls==6);
   battle();
   host_frames();
+  ammo_frames();
+  ammo_host();
   return 0;
 }

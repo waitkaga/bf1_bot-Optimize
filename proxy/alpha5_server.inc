@@ -8,6 +8,8 @@ typedef struct {
   struct { DWORD ticket,state; } slots[255];
   volatile LONG64 shortcut;
   DWORD player_elites;
+  DWORD host_ammo;            /* active bits for the host's player */
+  volatile LONG host_client;  /* last tick of the running client joined from this PC */
 } T5Panel;
 _Static_assert(offsetof(T5Panel,slots)==24 && sizeof(T5Panel)<=4096,"server panel layout");
 /* Keep a handle for the lifetime of the host. A view alone does not
@@ -22,6 +24,10 @@ static struct {
   bool controls;
 } t5_remote[255];
 static DWORD t5_ticket;
+
+/* The two processes sample the same clock. Allow for a write that lands
+   after the reader took its own timestamp. */
+static bool a5_recent(DWORD now,DWORD then) { return then && now-then+500<=3000; }
 
 static void t5_open_panel(void) {
   WCHAR name[96];
@@ -85,7 +91,8 @@ static void t5_server_roster(const T5Guests *next,ULONGLONG now) {
   InterlockedIncrement(&t5_panel->sequence);
   t5_panel->tick=(DWORD)now;
   t5_panel->flags=(t5_priority&(T5_SEATS|T5_TEAMS))|(t5_fixed_yield ? 4u : 0u)|
-                  (a5_dismount && (t5_priority&T5_SEATS) ? 8u : 0u)|16u; /* live team requests */
+                  (a5_dismount && (t5_priority&T5_SEATS) ? 8u : 0u)|16u| /* live team requests */
+                  (a5_ammo_mode ? 32u : 0u);
   memset(t5_panel->slots,0,sizeof t5_panel->slots);
   for (unsigned i=0;i<next->count;i++) {
     const T5Guest *g=next->players+i;
@@ -124,7 +131,7 @@ static void t5_server_input(Addr slots,unsigned count,ULONGLONG now) {
     }
     Addr vehicle=live.vehicle==live.body ? 0 : live.vehicle;
     if (vehicle && live.seat!=r->seat) op=0;
-    if (op==13 && !shortcut && ((t5_priority&(T5_SEATS|T5_TEAMS)) || t5_fixed_yield)) {
+    if (op==13 && !shortcut && ((t5_priority&(T5_SEATS|T5_TEAMS)) || t5_fixed_yield || a5_ammo_mode)) {
       for (unsigned j=0;j<255;j++) t5_remote[j].controls=(j==slot);
     }
     if (op==11 || op==12) {
@@ -182,13 +189,16 @@ static DWORD WINAPI a5_local_keys(void *arg) {
   bool active=false,yielded=false;
   DWORD use_started=0;
   while (panel->signature==0x354b534d) {
+    DWORD now=GetTickCount();
+    InterlockedExchange(&panel->host_client,(LONG)now);
+    __atomic_store_n(&a5_ammo_client,
+      a5_recent(now,panel->tick) ? (BYTE)(panel->host_ammo&A5_AMMO_FULL) : 0,__ATOMIC_RELEASE);
     bool focused=seat_input_focused() && !(key_state(VK_MENU)&0x8000) &&
       !(key_state(VK_CONTROL)&0x8000) && !(key_state(VK_SHIFT)&0x8000);
     unsigned down=0;
     if (focused)
       for (unsigned i=0;i<=9;i++) if (key_state(VK_F1+i)&0x8000) down|=1u<<i;
     unsigned pressed=down&~held;
-    DWORD now=GetTickCount();
     if (pressed && active) {
       unsigned key=(unsigned)__builtin_ctz(pressed);
       bool sent=a5_shortcut(panel,key,now);
@@ -205,6 +215,7 @@ static DWORD WINAPI a5_local_keys(void *arg) {
     active=focused;
     Sleep(focused ? 20 : 100);
   }
+  __atomic_store_n(&a5_ammo_client,0,__ATOMIC_RELEASE);
   UnmapViewOfFile(panel);
   return 0;
 }
@@ -229,6 +240,8 @@ static bool a5_local_controls(void) {
     UnmapViewOfFile(panel);
     return players;
   }
+  if (!a5_ammo_start((Addr)GetModuleHandleW(NULL),false,true))
+    plog("alpha5 host_ammo stage=unavailable client layout or installation failed");
   HANDLE thread=CreateThread(NULL,0,a5_local_keys,panel,0,NULL);
   if (thread) CloseHandle(thread);
   else {

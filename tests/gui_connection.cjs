@@ -445,6 +445,27 @@ test("Alpha v0.5 player deployment stays independent from bots and remote server
   ui.close();
 });
 
+test("Alpha v0.5 host ammunition is saved per mode and updates the running match", async () => {
+  const ui = page("alpha5");
+  ui.state.solo_config = structuredClone(ui.state.config);
+  ui.state.server_config = structuredClone(ui.state.config);
+  ui.state.solo_config.mod_config.HostAmmo = "reserve";
+  await ui.start();
+  for (const server of [false,true]) {
+    if (server) await ui.click("playServer");
+    assert.equal(ui.run("settingValue('mod_config.HostAmmo')"),server ? "off" : "reserve");
+    await ui.set("mod_config.HostAmmo","magazine");
+    assert.match(ui.run("applyTime()"),/当前对局自动更新/);
+    assert.equal(ui.run("displayValue('mod_config.HostAmmo','magazine')"),"无限弹匣");
+    assert.equal(ui.el("ruleSettings").textContent.includes("好友"),server);
+    await ui.preview();
+    assert.equal(ui.body("/api/preview").config.mod_config.HostAmmo,"magazine");
+  }
+  await ui.click("playSolo");
+  assert.equal(ui.run("settingValue('mod_config.HostAmmo')"),"magazine");
+  ui.close();
+});
+
 test("Alpha v0.5 separates solo, native hosting and headless startup", async () => {
   const ui = page("alpha5", (url, body) => {
     if (url === "/api/game/server-controls") return response({pid:42, players:[{slot:9,team:1,ticket:16,actions:[1]}]});

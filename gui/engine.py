@@ -365,6 +365,9 @@ TEST5_RULES = TEST5_INFANTRY | {
     key: RULE_PARAMETERS[key] | dict(default=None, initial=100)
     for key in ("soldier_damage_percent", "player_damage_dealt_percent", "player_damage_taken_percent", "ai_damage_percent")
 } | {
+    "HostAmmo": field("enum", None, "只对房主本人生效，含手雷、道具、迫击炮和亲自操作的固定及载具武器。无限备弹仍需换弹，无限弹匣不用换弹。",
+        choices=("off", "reserve", "magazine")) | dict(initial="off"),
+} | {
     key: spec | dict(default=None, initial=100) for key, spec in VEHICLE_CLAIM_PARAMETERS.items()
 } | {
     "aim_accuracy_pct": integer(None, 0, 100, "100 保留 MSK 落点选择，调低后增加随机偏移。") | dict(initial=100),
@@ -446,7 +449,8 @@ def _alpha_source(upstream):
     image = _proxy_dll_path().read_bytes()
     markers = (b"Alpha v0.5 solo verified", b"Alpha v0.5 server verified", b"Alpha v0.5 client verified",
                b"giant=%u loadout=%u cavalry=%u", b"alpha5 sight trigger=%ld",
-               b"team_hook=%u smoke_hook=%u", b"alpha5 player_elite stage=ready") if upstream == ALPHA5 else (b"Alpha solo v2",)
+               b"team_hook=%u smoke_hook=%u", b"alpha5 player_elite stage=ready",
+               b"alpha5 host_ammo stage=ready") if upstream == ALPHA5 else (b"Alpha solo v2",)
     if any(marker not in image for marker in markers):
         return None
     return source["identity"]["sha256"]
@@ -727,6 +731,7 @@ def resolve_compatibility(game_dir):
         features[name] = features["test5_loadout"]
     if result["upstream"] != ALPHA5:
         features["ElitePlayers"] = dict(available=False, reason="部署界面直接选精英兵需要 MSK v0.5 和配套优化。")
+        features["HostAmmo"] = dict(available=False, reason="房主无限弹药需要 MSK v0.5 和配套优化。")
     for name in TEST5_TUNING:
         features[name] = features["test5_diy"]
     if result["upstream"] == ALPHA5:
@@ -3799,6 +3804,16 @@ def test5_last_run(game, *, diy=False, loadout=False, rules=False, report=None):
                 report["aim_log"] = "上次开火偏移接口未加载，仅使用 MSK 基础误差。"
             report["loadout_log"] = "配装已加载，等待读取记录。" if has_loadout else "上次精英部署和配装过滤未加载，请部署配套组件并重启。"
             report["cavalry_log"] = "骑兵已加载，等待交战记录。" if cavalry_on else "上次骑兵专项未加载。"
+            ammo = re.findall(rb"alpha5 host_ammo stage=(ready|active|waiting|off|unavailable)(?: mode=(reserve|magazine))?", last)
+            if ammo:
+                stage, mode = ammo[-1]
+                name = "无限弹匣" if mode == b"magazine" else "无限备弹"
+                report["ammo_log"] = {
+                    b"active": f"上次对局 · {name}已对房主生效。",
+                    b"waiting": f"{name}已开启，尚未识别房主。" + ("请用「加入本机独立服」进场，多人时先绑定自己的槽位。"
+                                if game.name == ALPHA_SERVER else "进图部署后刷新。"),
+                    b"unavailable": "上次弹药接口校验未通过，无限弹药没有生效。",
+                }.get(stage, "弹药接口已加载，当前未开启。")
             report["rules_log"] = host_status
             actions = re.findall(rb"alpha5 behemoth action=(11|12) confirmed=([01])", last)
             if actions:

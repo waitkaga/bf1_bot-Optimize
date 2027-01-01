@@ -9,7 +9,7 @@ const PARAM_LABELS = {
   class_weight_support: "支援兵权重", class_weight_scout: "侦察兵权重",
   prefer_antitank_gadgets: "突击兵优先反坦克装备", prefer_smoke_grenade: "优先烟雾手雷（%）",
   player_damage_dealt_percent: "玩家造成伤害（%）", player_damage_taken_percent: "玩家承受伤害（%）",
-  ai_damage_percent: "人机互伤（%）", high_precision_timer: "1 毫秒计时精度",
+  ai_damage_percent: "人机互伤（%）", HostAmmo: "房主无限弹药", high_precision_timer: "1 毫秒计时精度",
   shotgun_reaction_ms: "霰弹枪首枪反应窗（毫秒）",
   smoke_sight: "烟雾遮挡人机视线",
   random_bot_names: "随机人机名",
@@ -130,7 +130,7 @@ const ELITES = {
 const choiceText = {
   ...MODE_LABELS, true: "开启", false: "关闭", auto: "自动", soft: "软优选", force: "强制优选",
   all: "全部核心", off: "关闭", loose: "宽松", strict: "严格", entente: "协约国", central: "同盟国",
-  fast: "快速", stock: "原版",
+  fast: "快速", stock: "原版", reserve: "无限备弹", magazine: "无限弹匣",
 };
 Object.assign(PARAM_LABELS, MOD_SWITCH_LABELS, TICKETS, {
   match_mode: "游戏模式", mode: "地图轮换模式", bots: "人机数量", target_score: "征服目标分数",
@@ -961,7 +961,7 @@ function applyTime() {
     const combat = ["AimErrorPercent","AimErrorBoost",...cavalryKeys,...damageKeys];
     if (alpha5Host()) combat.push("TeamPriority","SeatPriority","DriverDelay","GlobalDriver","FixedYield",
       "vehicle_spawn_grace_ms","bot_extra_seconds","smoke_sight","shotgun_reaction_ms",
-      "SampleMovement","observe_combat",...Object.keys(app.schema.vehicle_claims));
+      "SampleMovement","observe_combat","HostAmmo",...Object.keys(app.schema.vehicle_claims));
     const live = items.filter(item => item.path.startsWith("mod_config.") && combat.includes(item.path.slice(11))).length;
     if (live) return live === items.length ? "部署后当前对局自动更新，重新扫描可看记录" :
       "部署后战斗规则自动更新，配装随重生更新，启动参数下次开局生效";
@@ -1373,6 +1373,15 @@ function buildRules() {
       }));
     });
     root.append(panel);
+  }
+  if (supported("mod_config.HostAmmo")) {
+    const ammo = card("房主弹药");
+    ammo.append(field("mod_config.HostAmmo"),
+      make("p","","无限备弹仍需换弹，无限弹匣不用换弹。只对" + (alphaServer() ? "房主" : "你自己") + "生效，人机" + (alphaServer() ? "和好友" : "") +
+        "不受影响。枪械、手雷、道具、迫击炮，以及亲自操作的固定武器和载具武器都包含在内。部署后当前对局自动更新。"),
+      battleReading("ammo_log","开局后刷新，查看是否生效。"),button("刷新弹药状态",refreshBattleReport,"link"));
+    if (alphaServer()) ammo.append(make("p","","请用「加入本机独立服」进场。多人时先在「快速开局」刷新真人名单，选中自己的槽位并绑定。"));
+    root.append(ammo);
   }
   if (nativeMode() && available("bot_switches")) {
     const panel = card("人机载具与乘员");
@@ -1813,7 +1822,7 @@ async function refreshServerPlayers(submit = false) {
   const entries = result.players.map(p => [String(p.slot), "玩家槽位 " + p.slot + " · " + (p.team ? "队伍 " + p.team : "未分队") +
     " · " + (p.giant ? "巨兽" : p.mounted ? "乘车" : p.deployed ? "步行" : "未部署") + (p.shortcuts ? " · 本机快捷键" : "")]);
   $("serverPlayerHint").textContent = (result.submitted ? "请求已提交，请刷新核对游戏内结果。" : "") +
-    (entries.length ? "仅显示真人。多人时选中自己的槽位并绑定本机快捷键。F10 换边会重新部署。离场、重生或换位后请刷新名单。" : "当前服务器没有真人玩家。");
+    (entries.length ? "仅显示真人。多人时选中自己的槽位并绑定本机快捷键，房主无限弹药也按该槽位生效。F10 换边会重新部署。离场、重生或换位后请刷新名单。" : "当前服务器没有真人玩家。");
   if (entries.length) {
     const key = String(body.slot);
     options($("serverPlayer"), entries, entries.some(e => e[0] === key) ? key : entries[0][0]);

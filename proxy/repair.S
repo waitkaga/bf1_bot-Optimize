@@ -842,6 +842,41 @@ begin a5_host_smoke
     jmp [rip+r2_a5_host_smoke_slots+8]
 slots a5_host_smoke,2
 
+/* The native firing context is complete here. Pass its owner and the byte at
+   context+62, then replay the displaced instructions. */
+.macro ammo_site name, owner, flags
+begin \name
+    save
+    mov rcx,\owner
+    lea rdx,[\flags]
+    call [rip+r2_\name\()_slots]
+    restore
+.endm
+.macro ammo_resume name
+    jmp [rip+r2_\name\()_slots+8]
+slots \name,2
+.endm
+ammo_site a5_ammo_held,rsi,rbp-0x7e
+    cmp byte ptr [r12+0x349],0
+ammo_resume a5_ammo_held
+ammo_site a5_ammo_holstered,rsi,rbp-0x0e
+    and byte ptr [rbp-0x0e],0xfd
+    mov rcx,[rbx+0x288]
+ammo_resume a5_ammo_holstered
+ammo_site a5_ammo_seat,r14,rbp+0x02
+    lea rcx,[r14+0x180]
+ammo_resume a5_ammo_seat
+ammo_site a5_ammo_client_held,r14,rbp-0x1e
+    mov rcx,[r14+0x908]
+ammo_resume a5_ammo_client_held
+ammo_site a5_ammo_client_holstered,r14,rbp+0x52
+    and byte ptr [rbp+0x52],0xfd
+    mov rcx,[r14+0x8f0]
+ammo_resume a5_ammo_client_holstered
+ammo_site a5_ammo_client_seat,rsi,rbp-0x5e
+    lea rcx,[rdi+0x1b8]
+ammo_resume a5_ammo_client_seat
+
 /* Only the verified MSK caller has this loadout frame. Its stack starts
    eight bytes above the return address. RDI, RBX and R12B are the kit,
    appearance and special-class flag consumed by the next host event. */

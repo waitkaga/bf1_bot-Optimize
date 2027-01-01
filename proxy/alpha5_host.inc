@@ -28,6 +28,10 @@ static void a5_read_rules(const WCHAR *file) {
     t5_driver.due=0;
     if (alpha_server) for (unsigned i=0;i<ARRAYSIZE(t5_remote);i++) t5_remote[i].due=0;
   }
+  WCHAR ammo[16];
+  GetPrivateProfileStringW(s,L"HostAmmo",L"off",ammo,ARRAYSIZE(ammo),file);
+  a5_ammo_mode=!a5_ammo_ready ? 0 : !_wcsicmp(ammo,L"reserve") ? A5_AMMO_MAGS :
+    !_wcsicmp(ammo,L"magazine") ? A5_AMMO_FULL : 0;
   t5_events=GetPrivateProfileIntW(s,L"observe_combat",0,file)==1;
   t5_reporting=GetPrivateProfileIntW(s,L"SampleMovement",0,file)==1;
   t5_extra_ms=profile_uint_setting(file,s,L"bot_extra_seconds",0,86400)*1000;
@@ -113,6 +117,33 @@ static BYTE a5_driver(Addr player,Addr vehicle,unsigned seat,Addr caller) {
   return !seats || t5_allowed(kind,team,vehicle,seats,reserve);
 }
 
+/* Solo has one human. On a dedicated server the host is the bound controller,
+   or the only human while the client joined from this PC is running. A friend
+   on a server whose host is not playing must not inherit the setting. */
+static void a5_ammo_refresh(ULONGLONG now) {
+  Addr player=0;
+  if (a5_ammo_mode && !alpha_server) player=t5_human;
+  else if (a5_ammo_mode && t5_active()) {
+    bool joined=t5_panel && a5_recent((DWORD)now,(DWORD)t5_panel->host_client);
+    for (unsigned i=0;i<t5_guests.count && !player;i++) {
+      const T5Guest *g=t5_guests.players+i;
+      if (t5_remote[g->slot].controls || (t5_guests.count==1 && joined)) player=g->player;
+    }
+  }
+  Addr id=player ? spot_ptr(player+0x38) : 0;
+  BYTE bits=id ? a5_ammo_mode : 0;
+  static unsigned logged;
+  unsigned state=a5_ammo_mode|(bits ? 1u : 0u);
+  if (state!=logged) {
+    logged=state;
+    plog("alpha5 host_ammo stage=%s mode=%s",bits ? "active" : a5_ammo_mode ? "waiting" : "off",
+         a5_ammo_mode==A5_AMMO_FULL ? "magazine" : a5_ammo_mode ? "reserve" : "off");
+  }
+  a5_ammo_publish(player,id,bits);
+  if (!alpha_server) __atomic_store_n(&a5_ammo_client,bits,__ATOMIC_RELEASE);
+  else if (t5_panel) __atomic_store_n(&t5_panel->host_ammo,bits,__ATOMIC_RELEASE);
+}
+
 static void a5_tick(Addr manager) {
   Addr context=spot_ptr(t5_host+0x39c62e0);
   if (!context || manager!=spot_ptr(context+0x68) || spot_ptr(repair_mod+0x4efab8)!=t5_host) return;
@@ -125,10 +156,12 @@ static void a5_tick(Addr manager) {
   if (!slots || !count || count>255) {
     if (alpha_server && t5_active()) t5_server_reset();
     t5_human=0;
+    a5_ammo_refresh(now);
     return;
   }
   t5_measure_gap(spot_enter(),GetCurrentThreadId());
   t5_handle_roster(manager,slots,count);
+  a5_ammo_refresh(now);
 }
 
 /* Called only at the soldier-specific game copy, after the game has
@@ -194,6 +227,8 @@ static bool a5_host_start(Addr mod,Addr host,const WCHAR *file) {
   if (GetPrivateProfileIntW(s,L"ElitePlayers",1,file)==1 &&
       !a5_player_start(host,!alpha_server,true))
     plog("alpha5 player_elite stage=unavailable host layout or installation failed");
+  if (!a5_ammo_start(host,true,!alpha_server))
+    plog("alpha5 host_ammo stage=unavailable host layout or installation failed");
   a5_team_ready=a5_team_start(mod,host);
   if (!a5_team_ready) {
     plog("alpha5 team layout mismatch");
