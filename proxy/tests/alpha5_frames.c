@@ -1015,6 +1015,7 @@ int main(int argc,char **argv) {
   ammo_host();
   view_outlines();
   view_frames();
+  view_shading();
   view_settings();
   return 0;
 }

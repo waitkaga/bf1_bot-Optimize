@@ -193,6 +193,43 @@ static void view_outlines(void) {
   puts("v0.5 view: teams, colours, own seat, neutral, dead, stock outlines, side change, limit, disable and mortar passed");
 }
 
+/* A render context that records each pass drawn with it. */
+typedef struct { float colour[4]; unsigned value; } ViewPass;
+static ViewPass view_drawn[4];
+static unsigned view_draws;
+static Addr view_render_table[0x270/8],view_render[1],view_context[8];
+static void view_shade_mock(Addr context,unsigned state,const A5OutlinePass *pass) {
+  assert(context==(Addr)view_context && state==0xd3317007 && pass->stencil==4242 && view_draws<4);
+  ViewPass *drawn=view_drawn+view_draws++;
+  memcpy(drawn->colour,pass->colour,sizeof drawn->colour);
+  drawn->value=pass->value;
+}
+/* Every combination of mode and value. Draw is the hook or its host call site. */
+static void view_shades(void (*draw)(Addr,unsigned,const A5OutlinePass *),Addr stencil) {
+  view_render[0]=(Addr)view_render_table;
+  view_context[6]=(Addr)view_render;
+  for (BYTE mode=0;mode<8;mode++) for (BYTE value=0xf0;value<0xf3;value++) {
+    _Alignas(16) A5OutlinePass stock={.stencil=stencil,.colour={.25f,.5f,.75f,.7f},.value=value},before=stock;
+    a5_view_local=mode;
+    view_draws=0;
+    draw((Addr)view_context,0xd3317007,&stock);
+    bool ours=value==0xf1 ? (mode&3)!=0 : value==0xf0 && mode&2;
+    assert(view_draws==(ours ? 2u : 1u) && !memcmp(&stock,&before,sizeof stock));
+    for (unsigned i=0;i<view_draws;i++) {
+      assert(view_drawn[i].value==(i ? 0u : value));
+      const float *c=view_drawn[i].colour;
+      if (ours) assert(c[3]==1 && c[value==0xf1 ? 0 : 1]==1 && c[value==0xf1 ? 1 : 0]<.2f && c[2]<.2f);
+      else assert(!memcmp(c,stock.colour,sizeof stock.colour));
+    }
+  }
+  a5_view_local=0;
+}
+static void view_shading(void) {
+  a5_shade_native=view_shade_mock;
+  view_shades(a5_outline_shade,4242);
+  puts("v0.5 view: outline colours, distant units and stock squad outlines passed");
+}
+
 /* Host is zero for the copied veneers, or the mapped image with its hooks. */
 static void view_icons(Addr host) {
   static BYTE view_config[0x80];
@@ -326,11 +363,39 @@ static Addr view_component_mock(Addr soldier,Addr type) {
   return (Addr)view_component;
 }
 
+/* The stock pass hands its arguments to the shader by parameter handle. */
+enum { VIEW_DIM=71, VIEW_TINT, VIEW_STENCIL };
+static Addr view_site,view_texture[1],view_texture_table[16];
+static ViewPass view_sent;
+static Addr view_slot_mock(void) { return 0; }
+static unsigned view_width_mock(Addr texture) { assert(texture==(Addr)view_texture); return 2560; }
+static void view_constant_mock(Addr render,unsigned handle,const float *value) {
+  assert(render==(Addr)view_render);
+  if (handle==VIEW_TINT) memcpy(view_sent.colour,value,sizeof view_sent.colour);
+  if (handle==VIEW_DIM) memcpy(&view_sent.value,value+2,sizeof view_sent.value);
+}
+static void view_texture_mock(Addr render,unsigned handle,Addr texture) {
+  assert(render==(Addr)view_render && handle==VIEW_STENCIL && texture==(Addr)view_texture);
+}
+static void view_quad_mock(Addr context) { /* the full-screen triangle */
+  assert(context==(Addr)view_context && view_draws<4);
+  view_drawn[view_draws++]=view_sent;
+}
+static void view_shade_site(Addr context,unsigned state,const A5OutlinePass *stock) {
+  memset(frame_gpr,0,sizeof frame_gpr);
+  frame_gpr[CX]=context;
+  frame_gpr[DX]=state;
+  frame_gpr[R8]=(Addr)stock;
+  frame_entry=view_site;
+  run_game_frame();
+  assert(frame_branch);
+}
+
 /* Pass the 5161504 host executable. Never run its entry point. */
 static void view_engine(const char *exe) {
   BYTE *host=map_engine(exe);
   Addr marker=repair_mod;
-  const unsigned sites[]={0x1528fc8,0x15eb2e0,0x1517421,0x1529772,0x1518ade};
+  const unsigned sites[]={0x1528fc8,0x15eb2e0,0x1517421,0x1529772,0x1518ade,0x1169db3};
   assert(a5_view_start((Addr)host,false) && host[sites[0]]==0xe8); /* a server draws nothing */
   /* One changed byte in any dependency must leave every site alone. */
   BYTE odd=host[0xb92e60]^1;
@@ -439,5 +504,20 @@ static void view_engine(const char *exe) {
     assert((BYTE)frame_gpr[BX]==(result ? 1 : 0) && !(BYTE)frame_gpr[DI] && AT(Addr,icon,0x18)==0x5210);
   }
   a5_view_mortar=0;
-  puts("5161504 view: 5 installed sites, changed dependency, equipment, stock entry, soldier and vehicle icons passed");
+
+  /* The real outline pass, from its call site to the shader's arguments. */
+  const unsigned handles[3]={VIEW_DIM,VIEW_TINT,VIEW_STENCIL};
+  assert(VirtualProtect(host+0x39e5000,0x1000,PAGE_WRITECOPY,&old));
+  memcpy(host+0x39e570c,handles,sizeof handles);
+  for (unsigned i=0;i<ARRAYSIZE(view_render_table);i++) view_render_table[i]=(Addr)view_slot_mock;
+  view_render_table[0x268/8]=(Addr)view_constant_mock;
+  view_render_table[0x248/8]=(Addr)view_texture_mock;
+  view_render_table[0x1d8/8]=0; /* the second draw relies on an untouched stencil test */
+  view_texture[0]=(Addr)view_texture_table;
+  view_texture_table[0x68/8]=view_texture_table[0x70/8]=(Addr)view_width_mock;
+  view_jump(host+0x1015e70,(Addr)view_quad_mock);
+  view_jump(host+0x1169db8,(Addr)frame_yes);
+  view_site=(Addr)host+0x1169db3;
+  view_shades(view_shade_site,(Addr)view_texture);
+  puts("5161504 view: 6 installed sites, changed dependency, equipment, stock entry, icons and outline pass passed");
 }

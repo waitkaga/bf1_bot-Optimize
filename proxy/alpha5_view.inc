@@ -8,8 +8,8 @@ enum {
   A5_VIEW_MORTAR=4,  /* minimap while using a mortar */
   A5_VIEW_MASK=7
 };
-/* The renderer maps the value to a colour of the level's outline component:
-   green for the own side and red for the enemy. */
+/* The renderer draws each value in its own colour: green for the own side and
+   red for the enemy. */
 enum { A5_OUTLINE_OWN=0xf0, A5_OUTLINE_ENEMY=0xf1 };
 enum { A5_MAY_CULL=0x80000 }; /* unit+0x18, clear while outlined behind a wall */
 #define A5_OUTLINES 256
@@ -17,6 +17,9 @@ enum { A5_MAY_CULL=0x80000 }; /* unit+0x18, clear while outlined behind a wall *
 typedef struct { Addr world,type,at,key,plain; BYTE advanced; } A5Units;
 _Static_assert(offsetof(A5Units,advanced)==0x28 && sizeof(A5Units)==0x30,"client unit iterator layout");
 typedef struct { unsigned count; Addr unit[A5_OUTLINES]; } A5Outlined;
+/* Arguments of the stock full-screen outline pass. */
+typedef struct { Addr stencil,unused; float colour[4]; BYTE value,rest[15]; } A5OutlinePass;
+_Static_assert(offsetof(A5OutlinePass,colour)==0x10 && offsetof(A5OutlinePass,value)==0x20,"outline pass layout");
 
 static bool a5_view_ready;
 static BYTE a5_view_mode;   /* config.txt */
@@ -35,6 +38,7 @@ static Addr (*a5_next_soldier)(A5Units *);
 static void (*a5_outline_parts)(Addr,unsigned,int);
 static unsigned (*a5_vehicle_mark)(Addr,Addr,Addr);
 static Addr (*a5_view_soldier_native)(BYTE);
+static void (*a5_shade_native)(Addr,unsigned,const A5OutlinePass *);
 
 static bool a5_is_outlined(Addr unit) {
   const A5Outlined *set=__atomic_load_n(&a5_outlined,__ATOMIC_ACQUIRE);
@@ -119,6 +123,27 @@ static Addr a5_view_frame(BYTE watching) {
   return a5_view_soldier_native(watching);
 }
 
+/* The stock shader colours a pixel of the unit while fewer than 13 of the 25
+   pixels around it lie outside. A distant unit is only a few pixels wide and
+   never qualifies, so it vanishes unless a scope enlarges it. Passing zero as
+   the value makes the shader count the pixels inside an outline instead, which
+   fills exactly what the first pass leaves out. The game's stencil test stays
+   set between the two draws and still limits both to units of this colour. */
+static void a5_outline_shade(Addr context,unsigned state,const A5OutlinePass *stock) {
+  static const float colours[2][4]={{.1f,1,.15f,1},{1,.06f,.04f,1}};
+  BYTE mode=__atomic_load_n(&a5_view_local,__ATOMIC_ACQUIRE);
+  bool enemy=stock->value==A5_OUTLINE_ENEMY;
+  if (!(enemy ? mode&(A5_VIEW_ENEMIES|A5_VIEW_BOTH) : stock->value==A5_OUTLINE_OWN && mode&A5_VIEW_BOTH)) {
+    a5_shade_native(context,state,stock);
+    return;
+  }
+  A5OutlinePass pass=*stock;
+  memcpy(pass.colour,colours[enemy],sizeof pass.colour);
+  a5_shade_native(context,state,&pass);
+  pass.value=0;
+  a5_shade_native(context,state,&pass);
+}
+
 /* A spotting change makes the game recompute one unit's outline, which would
    erase ours until the next frame. */
 static BYTE a5_outline_keep(Addr spotting) {
@@ -139,7 +164,8 @@ static bool a5_view_start(Addr host,bool client) {
     {0x15eb2e0,7,1,"\x48\x8b\xc4\x48\x89\x48\x08",R2_VENEER(a5_outline_native),(Addr)a5_outline_keep,{0x15eb2e7},{0}},
     {0x1517421,9,1,"\x83\x38\x04\x0f\x85\xb5\x01\x00\x00",R2_VENEER(a5_view_unspotted),(Addr)&a5_view_mortar,{0x151742a,0x15175df},{0}},
     {0x1529772,7,1,"\x48\x8b\x55\x47\x48\x8b\xce",R2_VENEER(a5_view_soldier),(Addr)&a5_view_mortar,{0x1529779},{0}},
-    {0x1518ade,5,1,"\xe8\x0d\xa4\x00\x00",R2_VENEER(p1_call),(Addr)a5_view_vehicle,{0x1518ae3},{0}}
+    {0x1518ade,5,1,"\xe8\x0d\xa4\x00\x00",R2_VENEER(p1_call),(Addr)a5_view_vehicle,{0x1518ae3},{0}},
+    {0x1169db3,5,1,"\xe8\x68\x9c\xea\xff",R2_VENEER(p1_call),(Addr)a5_outline_shade,{0x1169db8},{0}}
   };
   if (client) {
     /* Unit iterators, as set up by the stock fog of war code, then player lookup. */
@@ -164,7 +190,16 @@ static bool a5_view_start(Addr host,bool client) {
         !spot_bytes(host+0x152976a,"\x41\xc6\x04\x24\x01\xc6\x03\x01",8) ||
         !spot_bytes(host+0x1522ef0,"\x48\x89\x5c\x24\x08\x57\x48\x83\xec\x20\x49\x8b\xd8",13) ||
         !spot_bytes(host+0x1518b19,"\x85\xff\x0f\x84\x8c\x00\x00\x00\x8d\x47\xff\x83\xf8\x01\x76\x0d",16) ||
-        !spot_bytes(host+0x17bc270,"\x40\x53\x48\x83\xec\x20",6)) return false;
+        !spot_bytes(host+0x17bc270,"\x40\x53\x48\x83\xec\x20",6) ||
+    /* Stencil state, arguments and entry of the outline pass. */
+        !spot_bytes(host+0x1169c1c,"\xc7\x45\x10\x01\x00\xff\x00\x48\xc7\x45\x18\x07\x00\x00\x00\xc7\x45\x14\x02\x00\x00\x00",22) ||
+        !spot_bytes(host+0x1169ce0,"\x40\x88\x7d\x11",4) ||
+        !spot_bytes(host+0x1169ce8,"\x48\x8d\x55\x10\x49\x8b\xcc\xff\x90\xd8\x01\x00\x00",13) ||
+        !spot_bytes(host+0x1169d9c,"\x0f\x29\x85\x50\x02\x00\x00\x4c\x8d\x85\x40\x02\x00\x00",14) ||
+        !spot_bytes(host+0x1013a20,"\x48\x8b\xc4\x55\x56\x57\x41\x56\x41\x57\x48\x8d\x68\xa1",14) ||
+        !spot_bytes(host+0x1013a45,"\x49\x8b\xf8\x8b\xda\x48\x8b\xf1\x4c\x8b\x71\x30",12) ||
+        !spot_bytes(host+0x1013af6,"\x0f\xb6\x47\x20\x89\x45\x67",7) ||
+        !spot_bytes(host+0x1013bb7,"\x4c\x8d\x47\x10",4)) return false;
     a5_view_host=host;
     a5_client_guard=(BYTE (*)(BYTE))(host+0xb3eb30);
     a5_client_player=(Addr (*)(Addr,int))(host+0xb7ebf0);
@@ -174,6 +209,7 @@ static bool a5_view_start(Addr host,bool client) {
     a5_outline_parts=(void (*)(Addr,unsigned,int))(host+0xb8d440);
     a5_vehicle_mark=(unsigned (*)(Addr,Addr,Addr))(host+0x1522ef0);
     a5_view_soldier_native=(Addr (*)(BYTE))(host+0x17bc270);
+    a5_shade_native=(void (*)(Addr,unsigned,const A5OutlinePass *))(host+0x1013a20);
     Addr previous=repair_mod;
     bool installed=gameplay_install(host,1,hooks,ARRAYSIZE(hooks),"alpha5 view");
     repair_mod=previous;
