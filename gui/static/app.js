@@ -9,7 +9,7 @@ const PARAM_LABELS = {
   class_weight_support: "支援兵权重", class_weight_scout: "侦察兵权重",
   prefer_antitank_gadgets: "突击兵优先反坦克装备", prefer_smoke_grenade: "优先烟雾手雷（%）",
   player_damage_dealt_percent: "玩家造成伤害（%）", player_damage_taken_percent: "玩家承受伤害（%）",
-  ai_damage_percent: "人机互伤（%）", HostAmmo: "房主无限弹药", UnitOutline: "轮廓透视", MortarMinimap: "迫击炮小地图显示敌人", high_precision_timer: "1 毫秒计时精度",
+  ai_damage_percent: "人机互伤（%）", HostAmmo: "房主无限弹药", UnitOutline: "轮廓透视", MortarMinimap: "迫击炮小地图显示敌人", SummonBehemoth: "按 F11 召唤并驾驶巨兽", high_precision_timer: "1 毫秒计时精度",
   shotgun_reaction_ms: "霰弹枪首枪反应窗（毫秒）",
   smoke_sight: "烟雾遮挡人机视线",
   random_bot_names: "随机人机名",
@@ -962,7 +962,7 @@ function applyTime() {
     const combat = ["AimErrorPercent","AimErrorBoost",...cavalryKeys,...damageKeys];
     if (alpha5Host()) combat.push("TeamPriority","SeatPriority","DriverDelay","GlobalDriver","FixedYield",
       "vehicle_spawn_grace_ms","bot_extra_seconds","smoke_sight","shotgun_reaction_ms",
-      "SampleMovement","observe_combat","HostAmmo","UnitOutline","MortarMinimap",...Object.keys(app.schema.vehicle_claims));
+      "SampleMovement","observe_combat","HostAmmo","UnitOutline","MortarMinimap","SummonBehemoth",...Object.keys(app.schema.vehicle_claims));
     const live = items.filter(item => item.path.startsWith("mod_config.") && combat.includes(item.path.slice(11))).length;
     if (live) return live === items.length ? "部署后当前对局自动更新，重新扫描可看记录" :
       "部署后战斗规则自动更新，配装随重生更新，启动参数下次开局生效";
@@ -1393,6 +1393,17 @@ function buildRules() {
     if (alphaServer()) view.append(make("p","","请用「加入本机独立服」进场，无需绑定槽位。"));
     root.append(view);
   }
+  if (supported("mod_config.SummonBehemoth")) {
+    const giant = card("召唤战争巨兽");
+    giant.append(field("mod_config.SummonBehemoth"),
+      make("p","","步行时按 F11。己方没有巨兽时会召唤一只，通常几秒内出现，并自动坐上驾驶位。己方巨兽还在场时直接登车。驾驶位上的人机会让座" +
+        (alphaServer() ? "，真人驾驶时改坐其他座位" : "") + "。部署后当前对局自动更新。"),
+      make("p","","巨兽的种类和出现位置由地图决定，装甲列车只能沿轨道行驶。全场同时只有一只，召唤时敌方巨兽会消失" +
+        (alphaServer() ? "，上面有真人时不会召唤" : "") + "。没有巨兽的地图和模式无效。"),
+      battleReading("behemoth_log","召唤后刷新，查看结果。"),button("刷新召唤状态",refreshBattleReport,"link"));
+    if (alphaServer()) giant.append(make("p","","请用「加入本机独立服」进场。多人时先绑定自己的槽位，也可以从真人名单替玩家召唤。"));
+    root.append(giant);
+  }
   if (nativeMode() && available("bot_switches")) {
     const panel = card("人机载具与乘员");
     if (available("test5_rules")) {
@@ -1814,7 +1825,7 @@ async function listAddresses() {
 }
 function serverActions() {
   const player = app.serverRoster.players.find(p => p.slot === Number($("serverPlayer").value));
-  const labels = {1:player.deployed || player.mounted ? "换边并重新部署" : "请求换边", 2:"固定设施让位", 11:"登上己方巨兽", 12:"离开战争巨兽", 13:"绑定本机快捷键"};
+  const labels = {1:player.deployed || player.mounted ? "换边并重新部署" : "请求换边", 2:"固定设施让位", 11:"登上己方巨兽", 12:"离开战争巨兽", 13:"绑定本机快捷键", 14:"召唤并驾驶巨兽"};
   const entries = player.actions.map(n => [String(n), labels[n] || "请求座位 " + (n - 2)]);
   if (!entries.length) entries.push(["", "当前状态无可用操作"]);
   options($("serverAction"), entries, entries[0][0]);
@@ -1832,7 +1843,7 @@ async function refreshServerPlayers(submit = false) {
   const entries = result.players.map(p => [String(p.slot), "玩家槽位 " + p.slot + " · " + (p.team ? "队伍 " + p.team : "未分队") +
     " · " + (p.giant ? "巨兽" : p.mounted ? "乘车" : p.deployed ? "步行" : "未部署") + (p.shortcuts ? " · 本机快捷键" : "")]);
   $("serverPlayerHint").textContent = (result.submitted ? "请求已提交，请刷新核对游戏内结果。" : "") +
-    (entries.length ? "仅显示真人。多人时选中自己的槽位并绑定本机快捷键，房主无限弹药也按该槽位生效。F10 换边会重新部署。离场、重生或换位后请刷新名单。" : "当前服务器没有真人玩家。");
+    (entries.length ? "仅显示真人。多人时选中自己的槽位并绑定本机快捷键，房主无限弹药也按该槽位生效。F11 召唤巨兽需先在设置中开启。F10 换边会重新部署。离场、重生或换位后请刷新名单。" : "当前服务器没有真人玩家。");
   if (entries.length) {
     const key = String(body.slot);
     options($("serverPlayer"), entries, entries.some(e => e[0] === key) ? key : entries[0][0]);

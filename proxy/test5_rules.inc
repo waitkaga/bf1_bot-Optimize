@@ -730,6 +730,7 @@ static void t5_update_world(Addr manager,Addr slots,unsigned count,ULONGLONG now
   if (world!=t5_world) {
     if (sim.count) sim_reset();
     t5_world=world;
+    a5_summon.player=0;
     if (alpha_ai) t5_reset_cavalry();
     if (alpha_server) t5_server_reset();
     AcquireSRWLockExclusive(&elite_lock);
@@ -779,7 +780,7 @@ static void t5_update_world(Addr manager,Addr slots,unsigned count,ULONGLONG now
   }
   if (claim_active) observe_claim_world(now,world,t5_epoch);
   if (now<next || (!sim.count && !t5_global_driver && !t5_reporting && !t5_grace && !t5_fixed_yield &&
-      !(t5_priority&(T5_SEATS|T5_TEAMS)) && !a5_ammo_mode && !(alpha_server && a5_view_mode) &&
+      !(t5_priority&(T5_SEATS|T5_TEAMS)) && !a5_ammo_mode && !a5_summon_on && !(alpha_server && a5_view_mode) &&
       !(t5_features&(T5_WAIT|T5_HIT|T5_AIR|T5_OPS|T5_SIGHT)))) return;
   next=now+400;
   t5_poll_roster(manager,slots,count,now);

@@ -442,6 +442,7 @@ static void a5_vehicle_request(const T5BotView *live,unsigned op) {
   plog("alpha5 behemoth action=%u confirmed=%u",op,ok);
 }
 
+#include "alpha5_behemoth.inc"
 static void t5_request_fixed(Addr player,Addr body,unsigned team,ULONGLONG now);
 static void t5_yield_fixed(Addr player,Addr body,unsigned team);
 #include "alpha5_server.inc"
@@ -480,11 +481,12 @@ static void t5_handle_roster(Addr manager,Addr slots,unsigned count) {
   if (spot_ptr(repair_mod+MSK_SITE(0x3e6be8,0x3f66b0,0x4efab8))!=t5_host) return;
   t5_check_team(slots,count,now);
   t5_update_world(manager,slots,count,now);
+  a5_summon_tick(slots,count,now);
   if (alpha_server) {
     t5_server_input(slots,count,now);
     return;
   }
-  if (!(t5_priority&(T5_SEATS|T5_TEAMS)) && !t5_fixed_yield) return;
+  if (!(t5_priority&(T5_SEATS|T5_TEAMS)) && !t5_fixed_yield && !a5_summon_on) return;
   Addr local=t5_human;
   unsigned slot=t5_local_slot;
   T5BotView live;
@@ -508,6 +510,12 @@ static void t5_handle_roster(Addr manager,Addr slots,unsigned count) {
     t5_team(t5_host+0x3a06cf0,local,3-live.team,1,1);
     return;
   }
+  static bool called;
+  bool call=a5_summon_on && seat_input_focused() && (key_state(VK_F11)&0x8000) &&
+            !(key_state(VK_MENU)&0x8000) && !(key_state(VK_CONTROL)&0x8000) && !(key_state(VK_SHIFT)&0x8000);
+  bool summon=call && !called;
+  called=call;
+  if (summon) { a5_summon_request(&live,now); return; }
   if (!(t5_priority&T5_SEATS)) return;
   static bool toggle;
   bool pressed=a5_dismount && seat_input_focused() && (key_state(VK_F9)&0x8000) &&

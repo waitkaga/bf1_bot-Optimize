@@ -50,6 +50,7 @@ static void t5_server_reset(void) {
   memset(t5_remote,0,sizeof t5_remote);
   t5_swap=(SeatRequest){0};
   t5_pending_team.player=0;
+  a5_summon.player=0;
   if (t5_panel) {
     InterlockedIncrement(&t5_panel->sequence);
     t5_panel->tick=0;
@@ -94,7 +95,7 @@ static void t5_server_roster(const T5Guests *next,ULONGLONG now) {
   t5_panel->tick=(DWORD)now;
   t5_panel->flags=(t5_priority&(T5_SEATS|T5_TEAMS))|(t5_fixed_yield ? 4u : 0u)|
                   (a5_dismount && (t5_priority&T5_SEATS) ? 8u : 0u)|16u| /* live team requests */
-                  (a5_ammo_mode ? 32u : 0u);
+                  (a5_ammo_mode ? 32u : 0u)|(a5_summon_on ? 64u : 0u);
   memset(t5_panel->slots,0,sizeof t5_panel->slots);
   for (unsigned i=0;i<next->count;i++) {
     const T5Guest *g=next->players+i;
@@ -121,7 +122,7 @@ static void t5_server_input(Addr slots,unsigned count,ULONGLONG now) {
     const T5Guest *g=t5_guests.players+i;
     __typeof__(t5_remote[0]) *r=t5_remote+g->slot;
     unsigned op=slot==g->slot && ticket==r->ticket ? action : 0;
-    if (shortcut && ((t5_guests.count!=1 && !r->controls) || op>12)) op=0;
+    if (shortcut && ((t5_guests.count!=1 && !r->controls) || (op>12 && op!=14))) op=0;
     bool pending=t5_swap.player==g->player,drive=r->due && now>=r->due;
     if (!(op || pending || drive)) continue;
     T5BotView live;
@@ -133,11 +134,15 @@ static void t5_server_input(Addr slots,unsigned count,ULONGLONG now) {
     }
     Addr vehicle=live.vehicle==live.body ? 0 : live.vehicle;
     if (vehicle && live.seat!=r->seat) op=0;
-    if (op==13 && !shortcut && ((t5_priority&(T5_SEATS|T5_TEAMS)) || t5_fixed_yield || a5_ammo_mode)) {
+    if (op==13 && !shortcut && ((t5_priority&(T5_SEATS|T5_TEAMS)) || t5_fixed_yield || a5_ammo_mode || a5_summon_on)) {
       for (unsigned j=0;j<255;j++) t5_remote[j].controls=(j==slot);
     }
     if (op==11 || op==12) {
       a5_vehicle_request(&live,op);
+      continue;
+    }
+    if (op==14) {
+      a5_summon_request(&live,now);
       continue;
     }
     if (op==1 && (t5_priority&T5_TEAMS)) {
@@ -160,7 +165,7 @@ static void t5_server_input(Addr slots,unsigned count,ULONGLONG now) {
    A guest joining a friend's server never opens a control channel. */
 static bool a5_shortcut(T5Panel *panel,unsigned key,DWORD now) {
   LONG sequence=InterlockedCompareExchange(&panel->sequence,0,0);
-  if (sequence&1 || panel->signature!=0x354b534d || !panel->tick || now-panel->tick>2500 || key>10) return false;
+  if (sequence&1 || panel->signature!=0x354b534d || !panel->tick || now-panel->tick>2500 || key>11) return false;
   DWORD flags=panel->flags;
   for (unsigned i=0;i<255;i++) {
     unsigned state=panel->slots[i].state,ticket=panel->slots[i].ticket;
@@ -173,6 +178,9 @@ static bool a5_shortcut(T5Panel *panel,unsigned key,DWORD now) {
     } else if (key==10) {
       if (!(flags&4) || !((state&4) && !mounted)) return false;
       op=2; /* held E */
+    } else if (key==11) {
+      if (!(flags&64) || !(state&4) || mounted) return false;
+      op=14; /* F11 */
     } else {
       if (!(flags&T5_SEATS) || (key==8 ? (!(flags&8) || !(state&4) || (mounted && !(state&16))) : !mounted)) return false;
       op=key<8 ? key+3 : mounted ? 12 : 11;
@@ -186,7 +194,7 @@ static bool a5_shortcut(T5Panel *panel,unsigned key,DWORD now) {
 
 static DWORD WINAPI a5_local_keys(void *arg) {
   T5Panel *panel=arg;
-  plog("alpha5 local controls active F1-F10 E");
+  plog("alpha5 local controls active F1-F11 E");
   unsigned held=0;
   bool active=false,yielded=false;
   DWORD use_started=0;
@@ -199,8 +207,10 @@ static DWORD WINAPI a5_local_keys(void *arg) {
     bool focused=seat_input_focused() && !(key_state(VK_MENU)&0x8000) &&
       !(key_state(VK_CONTROL)&0x8000) && !(key_state(VK_SHIFT)&0x8000);
     unsigned down=0;
-    if (focused)
+    if (focused) {
       for (unsigned i=0;i<=9;i++) if (key_state(VK_F1+i)&0x8000) down|=1u<<i;
+      if (key_state(VK_F11)&0x8000) down|=1u<<11; /* 10 is E */
+    }
     unsigned pressed=down&~held;
     if (pressed && active) {
       unsigned key=(unsigned)__builtin_ctz(pressed);

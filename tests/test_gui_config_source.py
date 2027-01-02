@@ -191,7 +191,7 @@ class ConfigSourceTests(unittest.TestCase):
                           b"Alpha v0.5 server verified Alpha v0.5 client verified giant=%u loadout=%u cavalry=%u "
                           b"alpha5 sight trigger=%ld team_hook=%u smoke_hook=%u alpha5 player_elite stage=ready "
                           b"alpha5 host_ammo stage=ready alpha5 view stage=ready "
-                          b"alpha5 vehicle_damage stage=ready")
+                          b"alpha5 vehicle_damage stage=ready alpha5 behemoth summon stage=%s")
         sha = lambda data: hashlib.sha256(data).hexdigest()
         with (patch.dict(compatibility.DLL_HASH, {engine.ALPHA5:sha(b"v5")}),
               patch.dict(compatibility.HOST_HASH, {engine.ALPHA:sha(b"host")}),
@@ -218,7 +218,7 @@ class ConfigSourceTests(unittest.TestCase):
                           ai_damage_percent=80, GlobalDriver=True, FixedYield=True, SampleMovement=True,
                           bot_extra_seconds=3, vehicle_spawn_grace_ms=1800, observe_combat=True,
                           RespawnEnabled=True, RespawnSeconds=7.5, HostAmmo="magazine",
-                          UnitOutline="both", MortarMinimap=True)
+                          UnitOutline="both", MortarMinimap=True, SummonBehemoth=True)
             fields.update({k: i for i, k in enumerate(engine.VEHICLE_CLAIM_PARAMETERS, 1)})
             self.assertEqual(fields.keys(), engine.OFFLINE_FIELDS.keys() - engine.ALPHA5_CONFLICTS)
             fields.update(Squad=2, AimErrorPercent=185, MaxVehicleCrewPerTeam=23, UnlockAll=False, Enable60Hz=True,
@@ -241,6 +241,7 @@ class ConfigSourceTests(unittest.TestCase):
                     self.assertIn("HostAmmo=magazine", preview["files"]["config.txt"])
                     self.assertIn("UnitOutline=both", preview["files"]["config.txt"])
                     self.assertIn("MortarMinimap=1", preview["files"]["config.txt"])
+                    self.assertIn("SummonBehemoth=1", preview["files"]["config.txt"])
                     self.assertNotIn("VaultTiming", preview["files"]["config.txt"])
                     self.assertIn("UseDedicatedServer="+str(int(server_mode)), preview["files"]["config.txt"])
                     receipt = self.request(httpd, "/api/game-dir/deploy", payload)
@@ -262,6 +263,7 @@ class ConfigSourceTests(unittest.TestCase):
                         self.assertNotIn(b"HostAmmo=", client)
                         self.assertNotIn(b"UnitOutline=", client)
                         self.assertNotIn(b"MortarMinimap=", client)
+                        self.assertNotIn(b"SummonBehemoth=", client)
                         self.assertNotIn(b"VaultTiming=", client)
                         self.assertNotIn(b"SupportRadius=", client)
                         self.assertIn(b"; retain", client)
@@ -320,6 +322,9 @@ class ConfigSourceTests(unittest.TestCase):
             struct.pack_into("<I",panel,8,16|32)
             listing = server.server_controls(self.game, data)
             self.assertEqual([p["actions"] for p in listing["players"]], [[13],[13],[]])
+            struct.pack_into("<I",panel,8,16|64)
+            listing = server.server_controls(self.game, data)
+            self.assertEqual([p["actions"] for p in listing["players"]], [[13],[14,13],[]])
             struct.pack_into("<I",panel,8,31)
             command = data | dict(pid=pid,slot=2,ticket=43,action=4)
             for bad in (dict(slot=1),dict(action=2),dict(ticket=1),dict(pid=0),dict(action=True)):
@@ -358,7 +363,7 @@ class ConfigSourceTests(unittest.TestCase):
             state = self.request(httpd, "/api/state")
             self.assertEqual(state["compatibility"]["game_build"], "5142699")
             self.assertFalse(state["capabilities"]["ElitePlayers"]["available"])
-            v05_only = {"ElitePlayers", "HostAmmo", "UnitOutline", "MortarMinimap"}
+            v05_only = {"ElitePlayers", "HostAmmo", "UnitOutline", "MortarMinimap", "SummonBehemoth"}
             self.assertFalse(any(state["capabilities"][k]["available"] for k in v05_only))
             self.assertTrue(all(state["capabilities"][k]["solo_only"] for k in engine.OFFLINE_FIELDS.keys() - v05_only))
             cfg = {"mod_config":dict(bots=128, SimulationCores=True, VaultFail=24, VaultProbe=12,
@@ -722,6 +727,14 @@ class ConfigSourceTests(unittest.TestCase):
                 f.write(f"[pid=15] alpha5 view stage={line}\n")
             engine.test5_last_run(folder, loadout=True, rules=True, report=report)
             self.assertIn(text, report["view_log"])
+        self.assertNotIn("behemoth_log", report)
+        for stage, text in (("ready", "上次对局没有使用"), ("requested team=1", "等待巨兽出现"), ("driving team=1", "已坐上驾驶位"),
+                            ("unsupported team=2", "没有战争巨兽"), ("no_arrival team=1", "没有出现"),
+                            ("seat_unavailable team=1", "F9"), ("enemy_player team=1", "没有召唤"), ("unavailable", "没有生效")):
+            with path.open("a", encoding="ascii") as f:
+                f.write(f"[pid=15] alpha5 behemoth summon stage={stage}\n")
+            engine.test5_last_run(folder, loadout=True, rules=True, report=report)
+            self.assertIn(text, report["behemoth_log"])
 
     def test_loadout_report_uses_latest_settings_only(self):
         path = self.game / "bf1bot_test5.log"

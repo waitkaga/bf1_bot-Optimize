@@ -371,6 +371,7 @@ TEST5_RULES = TEST5_INFANTRY | {
     "UnitOutline": field("enum", None, "隔着墙也能看到士兵和有阵营的载具轮廓，敌人为红色，队友为绿色。只改变本机画面。",
         choices=("off", "enemies", "both")) | dict(initial="off"),
     "MortarMinimap": boolean(None, "使用迫击炮时，小地图范围内未被标记的敌方士兵和载具也会显示。只改变本机画面。") | dict(initial=False),
+    "SummonBehemoth": boolean(None, "步行时按 F11 召唤己方战争巨兽，并坐上驾驶位。种类和出现位置由地图决定，没有巨兽的地图和模式无效。") | dict(initial=False),
 } | {
     key: spec | dict(default=None, initial=100) for key, spec in VEHICLE_CLAIM_PARAMETERS.items()
 } | {
@@ -455,7 +456,7 @@ def _alpha_source(upstream):
                b"giant=%u loadout=%u cavalry=%u", b"alpha5 sight trigger=%ld",
                b"team_hook=%u smoke_hook=%u", b"alpha5 player_elite stage=ready",
                b"alpha5 host_ammo stage=ready", b"alpha5 view stage=ready",
-               b"alpha5 vehicle_damage stage=ready") if upstream == ALPHA5 else (b"Alpha solo v2",)
+               b"alpha5 vehicle_damage stage=ready", b"alpha5 behemoth summon stage=%s") if upstream == ALPHA5 else (b"Alpha solo v2",)
     if any(marker not in image for marker in markers):
         return None
     return source["identity"]["sha256"]
@@ -739,6 +740,7 @@ def resolve_compatibility(game_dir):
         features["HostAmmo"] = dict(available=False, reason="房主无限弹药需要 MSK v0.5 和配套优化。")
         for name in ("UnitOutline", "MortarMinimap"):
             features[name] = dict(available=False, reason="轮廓透视和迫击炮小地图需要 MSK v0.5 和配套优化。")
+        features["SummonBehemoth"] = dict(available=False, reason="召唤战争巨兽需要 MSK v0.5 和配套优化。")
     for name in TEST5_TUNING:
         features[name] = features["test5_diy"]
     if result["upstream"] == ALPHA5:
@@ -3837,6 +3839,21 @@ def test5_last_run(game, *, diy=False, loadout=False, rules=False, report=None):
                     b"waiting": f"{name}已开启，尚未连接本机客户端。请用「加入本机独立服」进场。",
                     b"unavailable": "上次画面接口校验未通过，轮廓和迫击炮小地图没有生效。",
                 }.get(stage, "画面接口已加载，当前未开启。")
+            summon = re.findall(rb"alpha5 behemoth summon stage=(\w+)", last)
+            if summon:
+                report["behemoth_log"] = {
+                    b"ready": "召唤接口已加载，上次对局没有使用。",
+                    b"requested": "上次召唤已发出，等待巨兽出现。",
+                    b"boarding": "己方巨兽还在场，正在登车。",
+                    b"driving": "上次召唤成功，已坐上驾驶位。",
+                    b"passenger": "己方巨兽由真人驾驶，已坐上其他座位。",
+                    b"seat_unavailable": "巨兽已出现，但没能坐上驾驶位。可以按 F9 登车，再按 F1 换座。",
+                    b"no_arrival": "召唤已发出，但巨兽没有出现。",
+                    b"unsupported": "这张地图或模式没有战争巨兽。",
+                    b"not_started": "对局还没有开始，或没有可用的据点。",
+                    b"enemy_player": "敌方巨兽上有真人玩家，没有召唤。",
+                    b"cancelled": "换边、离场或乘上其他载具后，自动登车已取消。",
+                }.get(summon[-1], "上次召唤接口校验未通过，F11 没有生效。")
             report["rules_log"] = host_status
             actions = re.findall(rb"alpha5 behemoth action=(11|12) confirmed=([01])", last)
             if actions:

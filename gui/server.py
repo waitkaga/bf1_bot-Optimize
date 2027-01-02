@@ -1014,7 +1014,9 @@ def server_controls(game, body):
                             actions.append(11)
                         elif state & 16:
                             actions.append(12)
-                if (flags & (8 | 32) or (flags & 16 and flags & 7)) and not state & 32:
+                if flags & 64 and state & 4 and not state & 8:
+                    actions.append(14)
+                if (flags & (8 | 32 | 64) or (flags & 16 and flags & 7)) and not state & 32:
                     actions.append(13)
             players.append(dict(slot=slot, ticket=ticket, team=team, mounted=bool(state & 8),
                                 deployed=bool(state & 4), actions=actions, shortcuts=bool(state & 32),

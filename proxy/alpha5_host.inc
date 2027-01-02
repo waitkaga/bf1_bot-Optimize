@@ -37,6 +37,7 @@ static void a5_read_rules(const WCHAR *file) {
   a5_view_mode=!a5_view_ready ? 0 :
     (BYTE)((!_wcsicmp(outline,L"enemies") ? A5_VIEW_ENEMIES : !_wcsicmp(outline,L"both") ? A5_VIEW_BOTH : 0)|
            (GetPrivateProfileIntW(s,L"MortarMinimap",0,file)==1 ? A5_VIEW_MORTAR : 0));
+  a5_summon_on=a5_summon_ready && GetPrivateProfileIntW(s,L"SummonBehemoth",0,file)==1;
   t5_events=GetPrivateProfileIntW(s,L"observe_combat",0,file)==1;
   t5_reporting=GetPrivateProfileIntW(s,L"SampleMovement",0,file)==1;
   t5_extra_ms=profile_uint_setting(file,s,L"bot_extra_seconds",0,86400)*1000;
@@ -310,6 +311,7 @@ static bool a5_host_start(Addr mod,Addr host,const WCHAR *file) {
   else if (spot_bytes(mod+0x1864de,"\x48\x8d\x0d\xdb\xeb\x76\x07",7) &&
            spot_bytes(mod+0x19a98c,"\x48\x05\x40\xe1\xd4\x00",6))
     a5_dismount=(BYTE (*)(Addr,BYTE,BYTE))(host+0xd4e140);
+  a5_summon_start(mod,host);
   a5_copy=(Addr (*)(Addr,const BYTE *))(host+0xd27bd0);
   a5_input=(void (*)(Addr,Addr))(host+0xcf3510);
   if (!gameplay_install(host,1,&tick,1,"alpha5 roster")) return false;

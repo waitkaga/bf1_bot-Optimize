@@ -853,6 +853,7 @@ static void battle(void) {
 #include "alpha5_ammo_frames.inc"
 #include "alpha5_view_frames.inc"
 #include "alpha5_vehicle_frames.inc"
+#include "alpha5_behemoth_frames.inc"
 
 /* v0.5 constructs 186 host signatures, then checks the first 12 bytes
    of each function before creating the world. Read the initializer's
@@ -945,8 +946,10 @@ static void mapped_host(const char *sample,const char *exe,const char *mode) {
   assert(t5_global_driver && t5_fixed_yield && t5_driver_delay==270 && t5_extra_ms==7000 && t5_grace==4300);
   assert(t5_reporting && t5_events && claim_active);
   for (unsigned i=1;i<CLAIM_KINDS;i++) assert(claim_percent[i]==i);
-  assert(WritePrivateProfileSectionW(L"OfflineAI",L"TeamPriority=1\0SeatPriority=1\0smoke_sight=1\0shotgun_reaction_ms=640\0",config));
+  assert(WritePrivateProfileSectionW(L"OfflineAI",L"TeamPriority=1\0SeatPriority=1\0smoke_sight=1\0shotgun_reaction_ms=640\0SummonBehemoth=1\0",config));
+  assert(a5_summon_ready && !a5_summon_on);
   reload_rules();
+  assert(a5_summon_on);
   assert((t5_priority&(T5_SEATS|T5_TEAMS))==(T5_SEATS|T5_TEAMS) && sight_smoke && sight_reaction_ms==640);
   assert(!claim_active && !t5_global_driver && !t5_fixed_yield && !t5_events && !t5_reporting && !t5_extra_ms && !t5_grace);
   assert(DeleteFileW(config));
@@ -1032,5 +1035,6 @@ int main(int argc,char **argv) {
   view_settings();
   vehicle_rules();
   vehicle_frames();
+  behemoth_summon();
   return 0;
 }
