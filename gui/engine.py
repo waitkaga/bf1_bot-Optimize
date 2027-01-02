@@ -209,7 +209,8 @@ RULE_PARAMETERS = {
     "prefer_antitank_gadgets": boolean(False, "突击兵优先选合法的反坦克装备，没有时保留原生选择。"),
     "prefer_smoke_grenade": integer(0, 0, 100, "每次步兵配装优先选择烟雾手雷的概率（%）。"),
     "player_damage_dealt_percent": integer(100, 25, 300, "本地玩家对其他士兵造成的伤害。自伤只用玩家承伤倍率。"),
-    "player_damage_taken_percent": integer(100, 25, 300, "本地玩家承受的士兵伤害。50% 可承受约两倍伤害，不改最大生命值。"),
+    "player_damage_taken_percent": integer(100, 1, 300, "本地玩家承受的士兵伤害。50% 可承受约两倍伤害，最低 1%，不改最大生命值。"
+                                           "v0.5 中你驾驶的载具和战马也按此项承伤，不乘全局倍率。"),
     "ai_damage_percent": integer(100, 25, 300, "人机对人机的伤害，相对于全局倍率。"),
     "shotgun_reaction_ms": integer(0, 0, 800, "8 米内，手持霰弹枪的人机刚发现你时，至少等这段时间才开第一枪。0 恢复原版。"),
     "smoke_sight": boolean(False, "视线穿过手雷烟雾时，人机近处会间歇盲射，超过 6 米会停火。"),
@@ -453,7 +454,8 @@ def _alpha_source(upstream):
     markers = (b"Alpha v0.5 solo verified", b"Alpha v0.5 server verified", b"Alpha v0.5 client verified",
                b"giant=%u loadout=%u cavalry=%u", b"alpha5 sight trigger=%ld",
                b"team_hook=%u smoke_hook=%u", b"alpha5 player_elite stage=ready",
-               b"alpha5 host_ammo stage=ready", b"alpha5 view stage=ready") if upstream == ALPHA5 else (b"Alpha solo v2",)
+               b"alpha5 host_ammo stage=ready", b"alpha5 view stage=ready",
+               b"alpha5 vehicle_damage stage=ready") if upstream == ALPHA5 else (b"Alpha solo v2",)
     if any(marker not in image for marker in markers):
         return None
     return source["identity"]["sha256"]
@@ -3685,6 +3687,12 @@ def _solo_combat_report(last):
             damage += f"。{label}确认扣血 {lowered} 次，最近原值 {raw} → 送入 {scaled}，生命值 {hp0} → {hp1}"
         elif multiplier != 10000:
             damage += f"。{label}配对 {observed} 次，尚未确认实际扣血"
+    vehicle = re.findall(rb"alpha5 vehicle_damage hits=(\d+) last=([\d.]+)/([\d.]+)", current)
+    if vehicle:
+        hits, raw, scaled = (x.decode("ascii") for x in vehicle[-1])
+        damage += f"。驾驶的载具调整受击 {hits} 次，最近原值 {raw} → 送入 {scaled}"
+    elif taken != 100 and b"alpha5 vehicle_damage stage=unavailable" in last:
+        damage += "。载具承伤未能启用，驾驶的载具保持原始伤害"
     if int(skipped):
         damage += f"。另有 {skipped} 次未确认目标，已跳过"
     sight += f"。MSK 误差系数 {native}"

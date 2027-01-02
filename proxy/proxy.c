@@ -3711,9 +3711,9 @@ static float tweak_float(const WCHAR *section, const WCHAR *key, float fallback,
   return (float)v;
 }
 
-static float damage_ratio(const WCHAR *key) {
+static float damage_ratio(const WCHAR *key,unsigned minimum) {
   unsigned n=profile_uint_setting(g_tweakpath,L"rules",key,100,300);
-  return n>=25 ? n/100.0f : 1.0f;
+  return n>=minimum ? n/100.0f : 1.0f;
 }
 
 /* Runtime rewrite of the shipped patch repl bytes (bf1bot_patches.txt stays untouched). */
@@ -3900,9 +3900,9 @@ static bool apply_configured_patches(HMODULE m, DWORD image_size) {
   p1_mod=(Addr)m;
   conquest_active=gameplay_install(p1_mod,1,conquest_hooks,CONQUEST_NHOOK,"conquest_ai");
   unsigned damage_percent=soldier_damage_percent(g_tweakpath);
-  damage_dealt=damage_ratio(L"player_damage_dealt_percent");
-  damage_taken=damage_ratio(L"player_damage_taken_percent");
-  damage_bots=damage_ratio(L"ai_damage_percent");
+  damage_dealt=damage_ratio(L"player_damage_dealt_percent",25);
+  damage_taken=damage_ratio(L"player_damage_taken_percent",1);
+  damage_bots=damage_ratio(L"ai_damage_percent",25);
   if (damage_percent!=100 || damage_dealt!=1 || damage_taken!=1 || damage_bots!=1) {
     soldier_damage_scale=(float)damage_percent/100.0f;
     soldier_damage_active=gameplay_install((Addr)m,1,&soldier_damage_hook,1,"soldier_damage");

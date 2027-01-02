@@ -26,6 +26,10 @@ static volatile LONG t5_counts[4];
    once so a hit never mixes a new global setting with an old role setting. */
 static unsigned t5_scale[4]={10000,10000,10000,10000};
 static unsigned t5_aim_percent=100;
+/* Incoming rate for the vehicle a human drives. The global one is for soldiers. */
+static unsigned t5_vehicle_percent=100;
+static volatile LONG a5_vehicle_hits;
+static volatile LONG64 a5_vehicle_last;
 static bool t5_aim_boost,t5_damage_changed;
 static volatile LONG t5_scaled[3],t5_hit_calls,t5_unknown,t5_aim_calls,t5_aim_adjusted;
 static volatile LONG64 t5_latest_hit;
@@ -49,6 +53,8 @@ static void t5_reset_combat(void) {
   InterlockedExchange(&t5_aim_spread,0);
   for (unsigned i=0;i<3;i++) InterlockedExchange(t5_scaled+i,0);
   InterlockedExchange64(&t5_latest_hit,0);
+  InterlockedExchange(&a5_vehicle_hits,0);
+  InterlockedExchange64(&a5_vehicle_last,0);
   InterlockedExchange(&t5_hit_calls,0);
   InterlockedExchange(&t5_unknown,0);
   InterlockedExchange(&t5_aim_calls,0);
@@ -65,11 +71,12 @@ static bool t5_read_combat(const WCHAR *file) {
   bool changed=global!=100;
   for (unsigned i=0;i<3;i++) {
     pct[i]=profile_uint_setting(file,s,keys[i],100,300);
-    if (pct[i]<25) pct[i]=100;
+    if (pct[i]<(i==1 ? 1u : 25u)) pct[i]=100; /* Only incoming damage goes below 25%. */
     if (pct[i]!=100) changed=true;
     __atomic_store_n(t5_scale+i,global*pct[i],__ATOMIC_RELAXED);
   }
   __atomic_store_n(t5_scale+3,global*100,__ATOMIC_RELAXED);
+  __atomic_store_n(&t5_vehicle_percent,pct[1],__ATOMIC_RELAXED);
   __atomic_store_n(&t5_damage_changed,changed,__ATOMIC_RELAXED);
   unsigned aim=profile_uint_setting(file,L"Bots",L"AimErrorPercent",100,400);
   bool boost=alpha_ai && GetPrivateProfileIntW(s,L"AimErrorBoost",0,file)==1;
@@ -665,6 +672,12 @@ static void t5_report_combat(void) {
        InterlockedCompareExchange(&t5_firing,0,0),InterlockedCompareExchange(&t5_aim_spread,0,0),
        out.observed,out.lowered,out.raw,out.scaled,out.before,out.after,
        in.observed,in.lowered,in.raw,in.scaled,in.before,in.after);
+  LONG vehicle=InterlockedCompareExchange(&a5_vehicle_hits,0,0);
+  if (vehicle) {
+    value=InterlockedCompareExchange64(&a5_vehicle_last,0,0);
+    memcpy(pair,&value,sizeof pair);
+    plog("alpha5 vehicle_damage hits=%ld last=%.3f/%.3f",vehicle,pair[0],pair[1]);
+  }
   t5_report_cavalry();
   if (alpha5 && (t5_features&T5_SIGHT)) a5_report_sight();
 }

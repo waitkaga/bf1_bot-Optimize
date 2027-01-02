@@ -74,6 +74,14 @@ static void check_config(void) {
     assert(WritePrivateProfileStringW(L"rules",L"soldier_damage_percent",values[i],ini));
     assert(soldier_damage_percent(ini)==expected_values[i]);
   }
+  wcscpy(g_tweakpath,ini);
+  const WCHAR *ratios[]={L"0",L"1",L"24",L"25",L"300",L"301"};
+  const float taken[]={1,.01f,.24f,.25f,3,1}, others[]={1,1,1,.25f,3,1};
+  for (unsigned i=0;i<sizeof(ratios)/sizeof(*ratios);++i) {
+    assert(WritePrivateProfileStringW(L"rules",L"player_damage_taken_percent",ratios[i],ini));
+    assert(fabsf(damage_ratio(L"player_damage_taken_percent",1)-taken[i])<1e-6f);
+    assert(fabsf(damage_ratio(L"player_damage_taken_percent",25)-others[i])<1e-6f);
+  }
   assert(DeleteFileW(ini));
 }
 static void check(float amount,float effective,BYTE flags,bool soldier_health,bool soldier_body,

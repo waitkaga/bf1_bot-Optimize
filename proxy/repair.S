@@ -829,6 +829,37 @@ begin a5_host_hp
     jmp [rip+r2_a5_host_hp_slots+8]
 slots a5_host_hp,2
 
+/* Each site loads one hit amount. The callback returns its multiplier, so the
+   shared hit record stays untouched. XMM6 is nonvolatile across the call. */
+.macro vehicle_site name, health, hit
+    save
+    mov rcx,\health
+    mov rdx,\hit
+    call [rip+r2_\name\()_slots]
+.endm
+begin a5_vehicle_hull
+    movss xmm6,[r13+0x88]
+    vehicle_site a5_vehicle_hull,r14,r13
+    mulss xmm6,xmm0
+    restore
+    jmp [rip+r2_a5_vehicle_hull_slots+8]
+slots a5_vehicle_hull,2
+begin a5_vehicle_parts
+    mulss xmm6,[r13+0x88]
+    vehicle_site a5_vehicle_parts,rsi,r13
+    mulss xmm6,xmm0
+    restore
+    jmp [rip+r2_a5_vehicle_parts_slots+8]
+slots a5_vehicle_parts,2
+begin a5_vehicle_horse
+    movss xmm1,[rdi+0x88]
+    vehicle_site a5_vehicle_horse,rsi,rdi
+    mulss xmm0,[rsp+0x30]             /* saved XMM1 */
+    movss [rsp+0x30],xmm0
+    restore
+    jmp [rip+r2_a5_vehicle_horse_slots+8]
+slots a5_vehicle_horse,2
+
 /* ServerExplosionEntity has accepted its first activation. Keep both
    outgoing arguments and replay the two displaced stores. */
 begin a5_host_smoke

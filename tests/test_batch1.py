@@ -57,7 +57,7 @@ class BatchOneTests(unittest.TestCase):
         self.assertTrue(presets["stock_gameplay"]["rules"]["upstream_only"])
         rules={"faction_weapons":"strict","team1_faction":"central","class_weight_scout":0,
                "prefer_antitank_gadgets":True,"prefer_smoke_grenade":100,
-               "player_damage_dealt_percent":300,"player_damage_taken_percent":25,"ai_damage_percent":125}
+               "player_damage_dealt_percent":300,"player_damage_taken_percent":1,"ai_damage_percent":125}
         config={"rules":rules,"performance":{"high_precision_timer":False,"prefer_vcache_or_pcores":"soft"},
                 "modules":{"support":{"search_radius_m":30,"ammo_reserve_threshold":5}}}
         with tempfile.TemporaryDirectory() as t:
@@ -70,6 +70,11 @@ class BatchOneTests(unittest.TestCase):
             self.assertEqual(loaded["rules"],engine.normalize_config(config)["rules"])
             self.assertEqual(loaded["modules"]["support"],engine.normalize_config(config)["modules"]["support"])
         self.assertFalse(engine.preview_config({"rules":{"ai_damage_percent":301}})["valid"])
+        for section in ("rules","mod_config"):
+            for key,value,valid in (("player_damage_taken_percent",1,True),("player_damage_taken_percent",0,False),
+                                    ("player_damage_dealt_percent",24,False),("ai_damage_percent",24,False)):
+                with self.subTest(section=section,key=key,value=value):
+                    self.assertEqual(engine.preview_config({section:{key:value}})["valid"],valid)
 
     def test_stock_restores_an_absent_config_without_removing_later_player_data(self):
         with tempfile.TemporaryDirectory() as t:

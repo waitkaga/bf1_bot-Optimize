@@ -570,6 +570,17 @@ static void host_rules(bool server) {
   simulate_hit(1,0,25);
   simulate_hit(1,1,60);
   if (server) simulate_hit(0,2,40);
+  /* Only incoming damage accepts 1%. Zero and weaker outgoing or bot hits keep the global rate. */
+  assert(WritePrivateProfileStringW(L"OfflineAI",L"player_damage_taken_percent",L"1",t5_file));
+  assert(WritePrivateProfileStringW(L"OfflineAI",L"player_damage_dealt_percent",L"24",t5_file));
+  assert(WritePrivateProfileStringW(L"OfflineAI",L"ai_damage_percent",L"24",t5_file));
+  reload_rules();
+  simulate_hit(1,0,0.5f);
+  simulate_hit(0,1,50);
+  simulate_hit(1,1,50);
+  assert(WritePrivateProfileStringW(L"OfflineAI",L"player_damage_taken_percent",L"0",t5_file));
+  reload_rules();
+  simulate_hit(1,0,50);
   Addr player=roster[1],cmd=repair_mod+0x776f360;
   Addr horse_hp=t5_host+0x2cd8758;
   AT(Addr,hull,0x210)=(Addr)&horse_hp;
@@ -841,6 +852,7 @@ static void battle(void) {
 
 #include "alpha5_ammo_frames.inc"
 #include "alpha5_view_frames.inc"
+#include "alpha5_vehicle_frames.inc"
 
 /* v0.5 constructs 186 host signatures, then checks the first 12 bytes
    of each function before creating the world. Read the initializer's
@@ -953,6 +965,7 @@ int main(int argc,char **argv) {
   if (argc==2) {
     ammo_engine(argv[1]);
     view_engine(argv[1]);
+    vehicle_engine(argv[1]);
     return 0;
   }
   if (argc==4) {
@@ -1017,5 +1030,7 @@ int main(int argc,char **argv) {
   view_frames();
   view_shading();
   view_settings();
+  vehicle_rules();
+  vehicle_frames();
   return 0;
 }

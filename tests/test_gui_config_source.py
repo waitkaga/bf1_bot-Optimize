@@ -190,7 +190,8 @@ class ConfigSourceTests(unittest.TestCase):
         proxy.write_bytes(b"MZ dinput8 proxy attach patch summary: Alpha v0.5 solo verified "
                           b"Alpha v0.5 server verified Alpha v0.5 client verified giant=%u loadout=%u cavalry=%u "
                           b"alpha5 sight trigger=%ld team_hook=%u smoke_hook=%u alpha5 player_elite stage=ready "
-                          b"alpha5 host_ammo stage=ready alpha5 view stage=ready")
+                          b"alpha5 host_ammo stage=ready alpha5 view stage=ready "
+                          b"alpha5 vehicle_damage stage=ready")
         sha = lambda data: hashlib.sha256(data).hexdigest()
         with (patch.dict(compatibility.DLL_HASH, {engine.ALPHA5:sha(b"v5")}),
               patch.dict(compatibility.HOST_HASH, {engine.ALPHA:sha(b"host")}),
@@ -459,6 +460,14 @@ class ConfigSourceTests(unittest.TestCase):
         self.assertIn("人机打玩家确认扣血 2 次",report["damage_log"])
         self.assertIn("原值 40.000 → 送入 24.000，生命值 100.000 → 76.000",report["damage_log"])
         self.assertIn("开火指令 8 次，其中额外偏移 8 次",report["aim_log"])
+        self.assertNotIn("载具",report["damage_log"])
+        vehicle = b"[pid=7] alpha5 vehicle_damage hits=3 last=400.000/240.000\n"
+        log.write_bytes(base + setting + proof + vehicle + vehicle.replace(b"pid=7",b"pid=8").replace(b"hits=3",b"hits=9"))
+        engine.test5_last_run(folder, rules=True, report=report)
+        self.assertIn("驾驶的载具调整受击 3 次，最近原值 400.000 → 送入 240.000",report["damage_log"])
+        log.write_bytes(base + b"[pid=7] alpha5 vehicle_damage stage=unavailable host layout\n" + setting + proof)
+        engine.test5_last_run(folder, rules=True, report=report)
+        self.assertIn("载具承伤未能启用",report["damage_log"])
         cavalry = b"[pid=7] solo cavalry limit=3 horse=65 lag=160\n"
         rider = b"[pid=7] solo rider peak=3 redirected=60 blocked=3 fire=8 lowered=5 delayed=7\n"
         log.write_bytes(base + setting + proof + cavalry + rider +

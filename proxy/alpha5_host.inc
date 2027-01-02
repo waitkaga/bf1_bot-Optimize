@@ -211,6 +211,71 @@ static void a5_hp(Addr health) {
   t5_damage_result((const BYTE *)health,a5_before,after);
 }
 
+/* Vehicles and horses have their own health components. Only the driver seat
+   counts, so a tank whose human moved to a gun is a bot's tank again. */
+static bool a5_human_drives(Addr vehicle) {
+  if (!vehicle) return false;
+  if (!alpha_server) {
+    Addr player=t5_human,id=spot_ptr(repair_mod+0x7c196d8);
+    return id && spot_ptr(player+0x38)==id && spot_ptr(player+0x1d38)==vehicle && !spot_int(player+0x1d30);
+  }
+  bool found=false;
+  AcquireSRWLockShared(&t5_guest_lock);
+  for (unsigned i=0;i<t5_guests.count && !found;i++) {
+    const T5Guest *g=t5_guests.players+i;
+    found=spot_ptr(g->player+0x1d38)==vehicle && !spot_int(g->player+0x1d30) && t5_guest_live(g,t5_guests.slots);
+  }
+  ReleaseSRWLockShared(&t5_guest_lock);
+  return found;
+}
+static float a5_vehicle_scale(Addr health,Addr hit) {
+  unsigned percent=__atomic_load_n(&t5_vehicle_percent,__ATOMIC_RELAXED);
+  float amount;
+  if (percent==100 || !t5_active() || !spot_read(hit+0x88,&amount,sizeof amount) ||
+      !isfinite(amount) || amount<=0 || /* repairs are negative */
+      !a5_human_drives(spot_ptr(spot_ptr(health+8)))) return 1;
+  if (alpha_server) {
+    /* Same rule as for soldiers: scale only what certainly came from a bot. */
+    Addr giver=spot_ptr(spot_ptr(spot_ptr(hit+0xb0)+8));
+    if (t5_owned(giver ? giver-8 : 0)<0) return 1;
+  }
+  return percent/100.0f;
+}
+static float a5_vehicle_hit(Addr health,Addr hit) {
+  float scale=a5_vehicle_scale(health,hit),pair[2];
+  if (scale!=1 && spot_read(hit+0x88,pair,sizeof *pair)) {
+    LONG64 value;
+    pair[1]=pair[0]*scale;
+    memcpy(&value,pair,sizeof value);
+    InterlockedExchange64(&a5_vehicle_last,value);
+    InterlockedIncrement(&a5_vehicle_hits);
+  }
+  return scale;
+}
+R2_DECL(a5_vehicle_hull); R2_DECL(a5_vehicle_parts); R2_DECL(a5_vehicle_horse);
+static bool a5_vehicle_start(Addr host) {
+  /* The hull routine also feeds part-only hits. An explosion reads the amount
+     a second time for the nearest part before it enters the hull routine. */
+  GameplayHook hooks[]={
+    {0xd37522,9,1,"\xf3\x41\x0f\x10\xb5\x88\x00\x00\x00",R2_VENEER(a5_vehicle_hull),(Addr)a5_vehicle_hit,{0xd3752b},{0}},
+    {0x15f45e5,9,1,"\xf3\x41\x0f\x59\xb5\x88\x00\x00\x00",R2_VENEER(a5_vehicle_parts),(Addr)a5_vehicle_scale,{0x15f45ee},{0}},
+    {0x15f4c10,8,1,"\xf3\x0f\x10\x8f\x88\x00\x00\x00",R2_VENEER(a5_vehicle_horse),(Addr)a5_vehicle_hit,{0x15f4c18},{0}}
+  };
+  Addr previous=repair_mod;
+  bool ok=spot_bytes(host+0xd3749e,"\x4d\x8b\xe8",3) && spot_bytes(host+0xd374ac,"\x4c\x8b\xf1",3) &&
+    spot_bytes(host+0xd374d6,"\x48\x8b\x41\x08\x4c\x8b\x38",7) &&
+    spot_bytes(host+0x15f454f,"\x4d\x8b\xe8\x48\x8b\xda\x48\x8b\xf1",9) &&
+    spot_bytes(host+0x15f4ac5,"\x4d\x8b\xc5\x48\x8b\xd3\x48\x8b\xce\xe8\x6d\x29\x74\xff",14) &&
+    spot_bytes(host+0x15f4b1c,"\x49\x8b\xf8\x48\x8b\xda\x48\x8b\xf1",9) &&
+    spot_bytes(host+0x15f4b4e,"\x48\x8b\x41\x08\x48\x8b\x28",7) &&
+    spot_bytes(host+0xd31750,"\x48\x8b\x41\x08\x48\x85\xc0\x74\x0d\x48\x8b\x00\x48\x85\xc0\x74\x05\x48\x83\xc0\xf8\xc3",22) &&
+    gameplay_install(host,1,hooks,ARRAYSIZE(hooks),"alpha5 vehicle damage");
+  repair_mod=previous;
+  if (ok) plog("alpha5 vehicle_damage stage=ready");
+  else plog("alpha5 vehicle_damage stage=unavailable host layout or installation failed");
+  return ok;
+}
+
 static void a5_fire(Addr player,Addr input) {
   a5_fire_at(player,input,GetTickCount64());
 }
@@ -287,6 +352,7 @@ static bool a5_host_start(Addr mod,Addr host,const WCHAR *file) {
     spot_bytes(host+0xd27bd0,"\x48\x89\x5c\x24\x08\x57\x48\x83\xec\x20",10) &&
     gameplay_install(host,1,hit,ARRAYSIZE(hit),"alpha5 soldier");
   repair_mod=mod;
+  a5_vehicle_start(host);
   a5_position=(BYTE (*)(Addr,SpotVec *))(mod+0xed7c0);
   a5_held=(Addr (*)(Addr))(mod+0x12a800);
   a5_read_action=(float (*)(Addr,unsigned))(host+0xcd86c0);
